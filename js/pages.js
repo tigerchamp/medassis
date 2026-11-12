@@ -1926,12 +1926,12 @@ const PageFamily = {
             const members = App.state.members || [];
             PageFamily._lastMembers = members; // 缓存，供授权管理弹窗同步使用
 
-            // 仅管理员可见「添加成员」按钮：当前家庭组内 self 角色为 admin，或全局 admin
+            // 仅管理员可见「添加成员」按钮：口径与后端 isFamilyAdmin 一致（当前家庭组内的角色），
+            // 不能拿 App.state.user.role 兜底——注册用户默认就是全局 admin，
+            // 加入别人家庭当 member 时按钮会显示，点下去必得 403
             const __slot = document.getElementById('addMemberSlot');
             if (__slot) {
-                const __self = (App.state.members || []).find(m => m.relation === 'self' && m.user_id === App.state.user?.id);
-                const __isAdmin = (__self && __self.role === 'admin') || App.state.user?.role === 'admin';
-                __slot.innerHTML = __isAdmin
+                __slot.innerHTML = App.state.amFamilyAdmin
                     ? '<button class="btn-primary" style="width:auto;padding:6px 14px;font-size:13px;" onclick="PageFamily.openAddMember()"><i class="fas fa-user-plus"></i> 添加成员</button>'
                     : '';
             }
@@ -1942,9 +1942,7 @@ const PageFamily = {
                     membersEl.innerHTML = '<p class="text-muted" style="text-align:center;padding:20px;">暂无家庭成员</p>';
                 } else {
                     const relationMap = { self: '本人', parent: '父母', spouse_parent: '公婆/岳父母', spouse: '配偶', other: '其他' };
-                    const currentUserId = App.state.user?.id;
-                    const mySelf = members.find(m => m.relation === 'self' && m.user_id === currentUserId);
-                    const isCurrentUserAdmin = (mySelf && mySelf.role === 'admin') || App.state.user?.role === 'admin';
+                    const isCurrentUserAdmin = !!App.state.amFamilyAdmin;
                     membersEl.innerHTML = members.map(m => {
                         const isCurrent = App.state.user && m.user_id === App.state.user.id;
                         const elder = m; // member 本身就是 elder

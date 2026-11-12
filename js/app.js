@@ -1786,6 +1786,7 @@ const App = {
         currentPage: 'login',
         currentMemberId: null,
         members: [],
+        amFamilyAdmin: false,   // 当前家庭组内的管理员身份（后端 GET /elders 下发，不看全局 users.role）
         user: null,
         family: null,
         families: [],
@@ -1847,6 +1848,8 @@ const App = {
         try {
             const eldersRes = await Api.elders.getAll();
             this.state.members = eldersRes.elders || [];
+            // 当前家庭组内的管理员身份以后端判定为准（家族角色，不是全局 users.role）
+            this.state.amFamilyAdmin = !!eldersRes.amFamilyAdmin;
             this._resolveCurrentMember();
             try {
                 const profileRes = await Api.auth.profile();

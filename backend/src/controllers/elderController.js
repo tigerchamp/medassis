@@ -2,7 +2,7 @@ const { getPool } = require('../config/database');
 const { v4: uuidv4 } = require('uuid');
 const bcrypt = require('bcryptjs');
 const logger = require('../utils/logger');
-const { canModifyElder, isFamilyAdmin, isManualMember, checkElderDeletable } = require('../utils/familyAccess');
+const { canModifyElder, isFamilyAdmin, isManualMember, checkElderDeletable, countFamilyMembers, FAMILY_MEMBER_LIMIT } = require('../utils/familyAccess');
 
 // 获取所有成员档案（含自己）
 async function getElders(req, res) {
@@ -90,7 +90,10 @@ async function getElders(req, res) {
       return true;
     });
 
-    res.json({ elders: uniqueElders });
+    // amFamilyAdmin：当前用户在当前家庭组里是不是管理员（口径同后端 isFamilyAdmin）。
+    // 前端据此决定「添加成员」「移出」按钮是否显示，别再拿全局 users.role 兜底——
+    // 注册用户默认就是全局 admin，加入别人家庭当 member 时按钮会出现但点下去 403。
+    res.json({ elders: uniqueElders, amFamilyAdmin: amAdmin });
   } catch (err) {
     console.error('Get elders error:', err);
     res.status(500).json({ error: '获取老人档案失败' });
@@ -139,8 +142,10 @@ async function addElder(req, res) {
   try {
     const familyId = req.familyId;
     const userId = req.user.id;
-    const { name, gender, age, birthDate, bloodType, allergies, conditions, phone, avatar, relation } = req.body;
+    const { gender, age, birthDate, bloodType, allergies, conditions, phone, avatar, relation } = req.body;
 
+    // 姓名在服务端也要 trim：前端 trim 只是体验，绕过接口直接发 "   " 照样能建出空白档案
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     if (!name) {
       return res.status(400).json({ error: '姓名不能为空' });
     }
@@ -149,6 +154,20 @@ async function addElder(req, res) {
     // 角色取当前家庭组内的 user_families.role，避免误用 users.role 全局角色
     if (!await isFamilyAdmin(getPool(), userId, familyId)) {
       return res.status(403).json({ error: '仅家庭管理员可添加成员' });
+    }
+
+    // 同名查重：家庭内重名档案只能靠人工辨认，容易录错人；前端防连点挡不住先改后改的重复提交
+    const [sameName] = await getPool().query(
+      "SELECT id FROM elders WHERE family_id = ? AND name = ? AND relation <> 'self' LIMIT 1",
+      [familyId, name]
+    );
+    if (sameName.length > 0) {
+      return res.status(409).json({ error: '该家庭组已有同名成员，请确认是否重复添加' });
+    }
+
+    // 人数上限：与 joinFamily 同一个口径（10 人），否则手动添加就是绕过上限的后门
+    if (await countFamilyMembers(getPool(), familyId) >= FAMILY_MEMBER_LIMIT) {
+      return res.status(403).json({ error: `该家庭组成员已满（上限${FAMILY_MEMBER_LIMIT}人）` });
     }
 
     const id = uuidv4();
