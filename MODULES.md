@@ -100,6 +100,14 @@
 **易踩坑**
 - `_canModifyMember()` / `canModifyElder()` 三条分支：自己的 `self` 档案恒可改；**手动添加的成员（`elders.user_id` 为空，一般是老人或小孩）家庭组内人人可改**，
   不走成员间授权；其余绑定账号的成员仍需对方授权（`canModifyHim`）。新增写操作必须走 `canModifyElder()`，并把 `req.familyId` 一起传进去（防止跨家庭放权）。
+- 手动添加成员（`POST /api/elders`）是**一条不带注册流程的建档入口**，所以三道校验必须在服务端：
+  姓名 `trim` 后非空、同家庭组内不重名（`relation='self'` 不计）、人数上限（`countFamilyMembers` = 注册账号 + 手动成员 ≤ 10）。
+  前端 trim / `_addingMember` 防连点只是体验层，挡不住直接调接口。
+  这条上限与 `joinFamily` 共用 `countFamilyMembers` + `FAMILY_MEMBER_LIMIT`，**别在两边各写一套口径**——
+  只数 `user_families` 的话，手动添加就成了绕开上限的后门（Issue #3）。
+- **家庭管理员身份一律看 `user_families.role`**。`GET /api/elders` 额外下发 `amFamilyAdmin`，前端只认这个字段。
+  不要拿 `users.role`（全局角色）判断——注册即 `admin`，一个全局管理员加入别人家庭当 `member` 时，
+  按钮会显示但点下去必得 403（Issue #3）。
 - 只有**手动添加的成员**能「删除」，且仅家庭管理员；绑定了登录账号的成员只能用「移出家庭组」。
   两者分工别搞混：删 = 这个人不再属于这个家；移出 = 只是退出这个家庭组。
 - 移除成员是**软解绑**（解除关联 + 数据回退到缺省家庭组），不删任何资料。别改成硬删除。

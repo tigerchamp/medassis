@@ -34,6 +34,27 @@ function isManualMember(elder) {
   return !!elder && !elder.user_id;
 }
 
+/** 单个家庭组的人数上限：注册账号 + 手动添加的无账号成员，一起算 */
+const FAMILY_MEMBER_LIMIT = 10;
+
+/**
+ * 统计某个家庭组里「有几个人」。
+ * 注册账号记在 user_families，手动添加的成员没有账号、进不了那张表（elders.user_id 为空），
+ * 所以必须单独数一遍——只数 user_families 的话，手动添加就成了绕开人数上限的后门。
+ */
+async function countFamilyMembers(pool, familyId) {
+  if (!familyId) return 0;
+  const [registered] = await pool.query(
+    'SELECT COUNT(*) as cnt FROM user_families WHERE family_id = ?',
+    [familyId]
+  );
+  const [manual] = await pool.query(
+    'SELECT COUNT(*) as cnt FROM elders WHERE family_id = ? AND user_id IS NULL',
+    [familyId]
+  );
+  return (registered[0]?.cnt || 0) + (manual[0]?.cnt || 0);
+}
+
 /** 是否是某个家庭组的成员（user_families 优先，兼容旧模型的 users.family_id） */
 async function isFamilyMember(pool, userId, familyId) {
   if (!userId || !familyId) return false;
@@ -102,7 +123,9 @@ function checkElderDeletable(elder) {
 }
 
 module.exports = {
+  FAMILY_MEMBER_LIMIT,
   familyAccessFilter,
+  countFamilyMembers,
   isManualMember,
   isFamilyMember,
   isFamilyAdmin,

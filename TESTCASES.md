@@ -175,8 +175,16 @@
 | M1.2-08 | 非管理员删手动成员 | 403，数据一点没动 |
 | M1.2-09 | 删绑定账号的成员 | 400「请使用移出家庭组」 |
 | M1.2-10 | 跨家庭删 | 404 |
+| M1.2-11 ★ | `POST /elders` 姓名 `"   "` / 空 / null | 400，不落库（服务端 trim，前端 trim 只是体验） |
+| M1.2-12 ★ | 同一家庭组内重复添加同名成员 | 409「已有同名成员」；`relation='self'` 的档案不计入查重 |
+| M1.2-13 | 姓名 `"  爷爷  "` | 入库为「爷爷」，`avatar` 取首字 |
+| M1.2-14 ★ | 家庭组已满 10 人（注册 + 手动）时再添加 | 403「上限10人」 |
+| M1.2-15 | `countFamilyMembers` | = `user_families` 行数 + `elders.user_id IS NULL` 行数 |
+| M1.2-16 ★ | `GET /elders` 的 `amFamilyAdmin` | 取本家庭组角色；全局 `users.role=admin` 但本组是 member → `false` |
+| M1.2-17 | 非管理员调 `POST /elders` | 403 |
 
 > 接口层：`PUT/DELETE /api/elders/:id` 都挂了 `canModifyElder`；删除额外要求家庭管理员。
+> `POST /api/elders` 与 `joinFamily` 共用 `countFamilyMembers` 的 10 人口径，两边不许各算一套。
 
 ### 用药计划 · 结束日期校验（M4.1，`js/app.js` `validateMedEndDate`）
 
@@ -260,7 +268,7 @@
 | `backend/src/controllers/drugController.js` `updateInventoryItem`（药品详情改有效期/余量） | M2.1 全部 + M7-11 |
 | `js/app.js` `calcRefillDays` / `js/pages.js` `PageHome`（开药倒计时剩余天数） | M2.2 全部 + M6 全部 |
 | `js/app.js` `promptSelect` / `adoptSelects` / `_initSelectAdoption`（表单下拉自研 picker） | M7-16 |
-| `js/pages.js` `PageFamily`（家庭组点击切换 + 管理员手动添加成员） | M7-17 + M7-19 |
+| `js/pages.js` `PageFamily`（家庭组点击切换 + 管理员手动添加成员） | M7-17 + M7-19 + M7-19C |
 | `backend/src/utils/familyAccess.js` / `elderController.js`（成员编辑与删除权限） | M1.2 全部 + M7-19 |
 
 
@@ -288,6 +296,7 @@
 | `backend/test/refillDays.test.js` | M2.2-01~06（倒计时剩余天数，直接 eval 前端纯函数，无需 jsdom） | 否 |
 | `backend/test/familyAccess.test.js` | M1.2-01~06（成员编辑/删除权限判定，使用内存 fakePool，无需 DB） | 否 |
 | `backend/test/deleteElder.test.js` | M1.2-07~10（删除=转注册成员+解绑，数据迁移，无需 DB） | 否 |
+| `backend/test/addElder.test.js` | M1.2-11~17（添加成员的服务端校验 + `amFamilyAdmin` 口径，无需 DB） | 否 |
 
 最近一次全量结果（2026-10-25）：**91 用例 / 91 通过 / 0 失败 / 0 跳过**（连了 MySQL 隧道，集成用例全跑）
 （此前 79 例 + 本次新增 M2.1 余量校验 6 例、M2.2 倒计时剩余天数 6 例）
@@ -428,7 +437,8 @@
 4. 点击行内「编辑」按钮（铅笔图标）→ **期望**：只弹出改名框，**不触发**家庭切换
 
 **B. 管理员手动添加成员**
-5. 以家庭组**管理员**（self 角色 admin 或全局 admin）进入页面 → **期望**：「我的家庭组」标题右侧出现「添加成员」按钮
+5. 以家庭组**管理员**（该家庭组 `user_families.role='admin'`，即 `GET /elders` 的 `amFamilyAdmin=true`）进入页面 → **期望**：「我的家庭组」标题右侧出现「添加成员」按钮
+   - 注意：**全局 admin 不算数**。注册用户 `users.role` 默认就是 admin，但加入别人家庭当 member 后不该看到按钮（见 M7-19 D16）
 6. 点「添加成员」→ **期望**：弹出添加框，提示「无需注册或邀请码」；姓名必填，其余可选
 7. 填姓名并保存 → **期望**：toast「成员『xxx』已添加」，弹框关闭，成员列表新增该成员（直接归属当前家庭组，对方无需注册/邀请码）
 8. 以**非管理员**成员进入同一家庭组 → **期望**：标题右侧**不显示**「添加成员」按钮
@@ -483,4 +493,13 @@
 11. 绑定了登录账号的成员 → **期望**：`DELETE /api/elders/:id` 返回 400「请使用移出家庭组」；
     家庭成员页对该成员显示的是「移出」，不是「删除」
 12. 手动添加的成员点「移出」→ **期望**：返回 400「该成员为手动添加，请使用删除」
+
+**D. 添加成员的服务端校验与管理员口径（Issue #3 附带项）**
+13. 绕过前端直接 `POST /api/elders {"name":"   "}` → **期望**：400「姓名不能为空」，不新建档案
+14. 连续两次添加同名成员（含改一个字再改回来）→ **期望**：第二次 409「该家庭组已有同名成员」
+15. 家庭组已有 10 人（含手动成员）时再添加 → **期望**：403「该家庭组成员已满（上限10人）」，
+    与「加入家庭」的提示一致
+16. ★ 用**全局 admin** 账号加入别人的家庭组（在本组 `user_families.role=member`）→ 进家庭组页 →
+    **期望**：**看不到**「添加成员」按钮，该成员行也**没有**「移出」按钮；直接调接口得 403
+    - 对应实现：`GET /api/elders` 下发 `amFamilyAdmin`（取本家庭组角色），前端只用它判断，不再看 `App.state.user.role`
 

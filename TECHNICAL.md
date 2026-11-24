@@ -280,7 +280,7 @@ WHERE prefix.family_id = ?
   → App.init()
     → 检查 Token
     → App.loadData()
-      → Api.elders.getAll()     # GET /api/elders
+      → Api.elders.getAll()     # GET /api/elders（含 amFamilyAdmin：当前家庭组内的管理员身份）
       → Api.auth.profile()      # GET /api/auth/profile
     → App.switchPage('home')
       → PageHome.render()       # 渲染骨架

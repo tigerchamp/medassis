@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const logger = require('../utils/logger');
+const { countFamilyMembers, FAMILY_MEMBER_LIMIT } = require('../utils/familyAccess');
 
 // 手机号脱敏，避免日志中明文留存 PII
 function maskPhone(phone) {
@@ -266,13 +267,10 @@ async function joinFamily(req, res) {
       }
     }
 
-    // === 校验2：目标家庭成员上限10人（含管理员）===
-    const [memberCount] = await getPool().query(
-      'SELECT COUNT(*) as cnt FROM user_families WHERE family_id = ?',
-      [family.id]
-    );
-    if ((memberCount[0]?.cnt || 0) >= 10) {
-      return res.status(403).json({ error: '该家庭组成员已满（上限10人）' });
+    // === 校验2：目标家庭成员上限10人（含管理员与手动添加的无账号成员）===
+    // 口径与 addElder 保持一致，只数 user_families 会让手动成员不占名额
+    if (await countFamilyMembers(getPool(), family.id) >= FAMILY_MEMBER_LIMIT) {
+      return res.status(403).json({ error: `该家庭组成员已满（上限${FAMILY_MEMBER_LIMIT}人）` });
     }
 
     // 检查是否已在该家庭中（如果是，直接返回）
