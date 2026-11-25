@@ -1828,7 +1828,7 @@ const App = {
         this.updateTime();
         setInterval(() => this.updateTime(), 60000);
         if (this.state.user) {
-            this.loadData().then(() => this._restoreLastView())
+            this.loadData().then(() => { this._restoreLastView(); ReminderBridge.sync(); })
                 .catch(() => { this.switchPage('login'); this.autoLogin(); });
         } else {
             this.switchPage('login');
@@ -3462,6 +3462,7 @@ const App = {
         if (data.user?.familyId) {
             window.__currentFamilyId = data.user.familyId;
         }
+        ReminderBridge.sync();
     },
 
     // 记住了密码 → 打开 APP 自动登录（不再手点登录）。手机 WebView 里 localStorage
@@ -3497,6 +3498,7 @@ const App = {
             this.state.user = data.user;
             this.state.family = data.family;
             await this.loadData();
+            ReminderBridge.sync();
             this.switchPage('home');
         } catch (err) { this.toast(err.message); }
     },
@@ -3523,6 +3525,8 @@ const App = {
         this.state.members = [];
         this.state.currentMemberId = null;
         this.state.pageHistory = [];
+        ReminderBridge.stop();
+        window.__wtaReminderConfig = null;
         this.switchPage('login');
     },
 
