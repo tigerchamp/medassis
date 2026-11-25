@@ -434,3 +434,20 @@
 | `js/pages.js` 粘贴识别 | M6.1 | M8 |
 | `js/app.js` 草稿/刷新 | M7 | M7 手工（自动化测不到） |
 | `backend/src/config/env.js` / `.env.example` | M11（占位符算缺失、新增项要同步两处） | M10 全部 |
+
+---
+
+## M12 · 安卓系统用药提醒（`services/reminderService.js` / `reminderHub.js` / `routes/reminders.js` / `js/reminders.js`）
+
+**职责**：把用药计划翻译成 WebToApp 通知服务可直接消费的数据 `{id,title,body,url}`，由 WebToApp 的前台服务弹系统通知。
+
+**设计意图**
+- 时间计算放后端，按**北京时间**（UTC+8）算，不依赖运行机器时区；客户端只需定时拉/订阅，不理解用药业务。
+- 提醒 id = `med-<用药ID>-<日期>-<HHmm>`，稳定且只含安全字符；前端 `localStorage` 与后端内存按 id 去重，重复拉取不会重复弹。
+- 后端「已推送」只存最近一个窗口在内存里：重启后同一时刻最多补发一次，客户端去重兜住。不建表、不改用药表结构。
+- WebToApp 原生通道（APK 导出配置里的轮询/WebSocket 服务）在 App 后台也能工作；浏览器兜底轮询只在页面打开时生效，依赖「通知 polyfill」。
+
+**关键约定**
+- WebSocket 路径 `/api/reminders/ws?token=<JWT>`，握手时鉴权；HTTP 轮询 `/api/reminders/due` 用 `Authorization: Bearer <JWT>`，与全站一致。
+- `lookaheadMinutes` 默认 15，最大 1440；只推 `reminder=true`、`status=active`、起止日期内的用药。
+- 新增字段时确保 `buildDueReminders` 副作用最小：它必须保持纯函数，方便离线单测。

@@ -1,0 +1,47 @@
+/**
+ * 用药提醒推送接口：供 WebToApp 的 WebSocket / 轮询通知服务拉取。
+ */
+'use strict';
+
+const { getPool } = require('../config/database');
+const { familyAccessFilter } = require('../utils/familyAccess');
+const { formatMedication } = require('./medicationController');
+const { buildDueReminders, normalizeLookahead } = require('../services/reminderService');
+const logger = require('../utils/logger');
+
+// 服务重启会清空这份内存表；客户端按 id 去重，因此重复拉取只会补偿漏发，不会重复弹通知。
+// key = userId，value = Set<notification id>，只保留最近一次查询的窗口，避免无限增长。
+const deliveredByUser = new Map();
+
+function takeDelivered(userId, validIds) {
+  const previous = deliveredByUser.get(userId) || new Set();
+  const next = new Set(validIds);
+  deliveredByUser.set(userId, next);
+  return previous;
+}
+
+async function getDueReminders(req, res) {
+  try {
+    const familyId = req.familyId;
+    const access = familyAccessFilter(familyId, 'm.');
+    const [rows] = await getPool().query(
+      `SELECT m.* FROM medications m
+       WHERE (${access.sql}) AND m.status = 'active' AND m.reminder = 1`,
+      access.params
+    );
+    const meds = rows.map(formatMedication);
+    const now = new Date();
+    const lookaheadMinutes = normalizeLookahead(req.query.lookaheadMinutes);
+    const upcoming = buildDueReminders(meds, now, { lookaheadMinutes });
+    const due = buildDueReminders(meds, now, {
+      lookaheadMinutes,
+      deliveredIds: takeDelivered(req.user.id, upcoming.map((r) => r.id)),
+    });
+    res.json({ notifications: due, serverTime: now.toISOString() });
+  } catch (err) {
+    logger.error('获取用药提醒失败', { message: err && err.message, stack: err && err.stack });
+    res.status(500).json({ error: '获取用药提醒失败' });
+  }
+}
+
+module.exports = { getDueReminders, takeDelivered };

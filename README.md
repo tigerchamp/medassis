@@ -91,3 +91,30 @@ npm test
 
 自动化测不到的前端行为（拍照单张限制、下拉刷新手势、表单草稿回填）
 需要手工验证，见 `TESTCASES.md` 的 M7 部分。
+
+## 📱 安卓系统用药提醒（WebToApp）
+
+用药计划保存后，后端按服药时间生成提醒；App 内通过 WebToApp 的通知服务弹出**系统通知**，App 退到后台也生效。
+
+### 后端
+
+- `GET /api/reminders/due?lookaheadMinutes=15`：带 JWT 请求，返回未来 15 分钟内应推送的提醒：
+  `{ notifications: [{ id, title, body, url }, ...], serverTime }`。
+  `id` 由「用药 ID + 日期 + 时间」组成，客户端按 `id` 去重，重复拉取不会重复弹通知。
+- 时间按**北京时间**计算；只推送 `reminder=true`、`status=active`、在起止日期内的用药。
+- 已发送记录只在**内存**中保留最近一个窗口：后端重启后同一时刻的提醒可能补发一次，客户端去重兜住。
+
+### WebToApp 编辑器配置（打包 APK 时）
+
+1. 「编辑通用配置 → APK 导出 → 通知」打开，按导出类型选择**轮询**或 **WebSocket**（二选一即可，都填会收到两次）：
+   - 轮询：`pollUrl = https://你的域名/api/reminders/due?lookaheadMinutes=15`，`pollInterval = 5` 分钟，Header：`Authorization: Bearer <登录 token>`。
+   - WebSocket：`wsUrl = wss://你的域名/api/reminders/ws`，Header 同上。
+   - 两种服务都会把收到的 `{ title, body, url }` JSON 直接转成系统通知，无需 `NativeBridge` 或其他桥接对象。
+2. 「编辑通用配置 → 特殊设置 → 通知 polyfill」打开，让页面里的 `new Notification()` 也进系统通知栏（浏览器兜底通道需要）。
+3. 若希望 App 完全退出后仍能收到，再开启「后台运行 / 自启动」——WebToApp 的通知服务本身是前台服务，但系统省电策略仍可能冻结进程。
+
+> 注意：轮询/WebSocket 的鉴权 Header 需要登录 token。WebToApp 的导出配置是静态的，token 登录后才能在页面里拿到；
+> 因此实际部署建议二选一：
+> - **简单方案（推荐先跑通）**：只开通知 polyfill + 浏览器兜底轮询——页面打开时由 `js/reminders.js` 每分钟拉取一次（App 在前台时生效）。
+> - **完整后台方案**：把通知服务地址指向一个带长期有效 token（或专用推送 token）的后端实例，再填进 APK 导出配置。
+> 页面登录后会把可用的通知配置写到 `window.__wtaReminderConfig` 供调试读取。

@@ -3,6 +3,8 @@ require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 process.env.TZ = 'Asia/Shanghai';
 
 const express = require('express');
+const http = require('http');
+const { attachReminderWebSocket } = require('./services/reminderHub');
 const cors = require('cors');
 const { checkDatabase, initDatabase } = require('./config/database');
 const { checkMinio, ensureBucket } = require('./services/minio');
@@ -23,6 +25,7 @@ const drugLibraryRoutes = require('./routes/drugLibrary');
 const hospitalRoutes = require('./routes/hospitals');
 const departmentRoutes = require('./routes/departments');
 const feedbackRoutes = require('./routes/feedback');
+const reminderRoutes = require('./routes/reminders');
 const logger = require('./utils/logger');
 
 const app = express();
@@ -57,6 +60,7 @@ app.use('/api/drug-library', drugLibraryRoutes);
 app.use('/api/hospitals', hospitalRoutes);
 app.use('/api/departments', departmentRoutes);
 app.use('/api/feedback', feedbackRoutes);
+app.use('/api/reminders', reminderRoutes);
 
 // 健康检查
 app.get('/api/health', (req, res) => {
@@ -107,7 +111,9 @@ async function startServer() {
       }
     }
 
-    app.listen(PORT, () => {
+    const server = http.createServer(app);
+    attachReminderWebSocket(server);
+    server.listen(PORT, () => {
       logger.info(`服务器启动成功，监听端口 ${PORT} (http://localhost:${PORT})`);
       console.log(`服务器运行在 http://localhost:${PORT}`);
     });

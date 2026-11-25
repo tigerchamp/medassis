@@ -474,6 +474,7 @@ async function getMedLogs(req, res) {
 }
 
 module.exports = {
+  formatMedication,
   getMedications,
   getMedication,
   addMedication,
