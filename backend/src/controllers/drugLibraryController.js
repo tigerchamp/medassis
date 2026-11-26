@@ -421,11 +421,13 @@ async function fetchInfo(req, res) {
     // 4. 解析并写入数据库
     const parsed = parseDrugInfo(apiData);
     const now = new Date();
+    // 说明：用法用量（yfyl）包含在 description 正文中，不需要单独写库；
+    // drugs 表也没有 yfyl 列，写进去会让线上查询直接报 Unknown column。
     await getPool().query(
       `UPDATE drugs
-       SET type1 = ?, syz = ?, jx = ?, wyy = ?, fl = ?, yfyl = ?, description = ?, description_fetched_at = ?
+       SET type1 = ?, syz = ?, jx = ?, wyy = ?, fl = ?, description = ?, description_fetched_at = ?
        WHERE code = ?`,
-      [parsed.type1, parsed.syz, parsed.jx, parsed.wyy, parsed.fl, parsed.yfyl, parsed.description.description, now, row.code]
+      [parsed.type1, parsed.syz, parsed.jx, parsed.wyy, parsed.fl, parsed.description.description, now, row.code]
     );
 
     // 5. 返回更新后的数据
