@@ -118,3 +118,15 @@ npm test
 > - **简单方案（推荐先跑通）**：只开通知 polyfill + 浏览器兜底轮询——页面打开时由 `js/reminders.js` 每分钟拉取一次（App 在前台时生效）。
 > - **完整后台方案**：把通知服务地址指向一个带长期有效 token（或专用推送 token）的后端实例，再填进 APK 导出配置。
 > 页面登录后会把可用的通知配置写到 `window.__wtaReminderConfig` 供调试读取。
+
+### 登录 token 从哪来、怎么填
+
+这里的 `<登录 token>` 就是登录后后端返回的 JWT（不是 `.env` 里的 `JWT_SECRET`，那个是服务端签名密钥，不能填进 Header）。获取方式：
+
+1. 在 App / 网页里用手机号密码正常登录，登录接口 `POST /api/auth/login` 的响应直接带 `token` 字段；前端已把它存进 `localStorage` 的 `fh_token`，以后请求会自动带上 `Authorization: Bearer <token>`。
+2. 调试时要看当前 token：浏览器 DevTools → Application → Local Storage → `fh_token`；或在已登录页面控制台执行 `localStorage.getItem('fh_token')`。页面登录后也可用 `window.__wtaReminderConfig.polling.headers` / `.websocket.headers` 直接读到拼好的鉴权头。
+3. 把 token 原样填进 WebToApp 编辑器的 Header 输入框，格式是 `Authorization: Bearer <token>`（Bearer 后一个空格，再粘贴 token 本体，尖括号不要保留）。两种导出类型二选一：
+   - 轮询：`pollUrl = https://你的域名/api/reminders/due?lookaheadMinutes=15`，Header 填 `Authorization: Bearer <上面拿到的 token>`。
+   - WebSocket：`wsUrl = wss://你的域名/api/reminders/ws`，Header 同上；浏览器原生 WebSocket 不能自定义 Header 时，可在地址后加 `?token=<token>`（服务端同时支持 query token）。
+
+token 由后端用 `JWT_SECRET` 签名、默认 7 天有效（`JWT_EXPIRES_IN` 可调整），过期后要重新登录换新 token；别把它写死进公开仓库或前端代码。
