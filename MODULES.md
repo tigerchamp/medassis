@@ -446,6 +446,7 @@
 - 提醒 id = `med-<用药ID>-<日期>-<HHmm>`，稳定且只含安全字符；前端 `localStorage` 与后端内存按 id 去重，重复拉取不会重复弹。
 - 后端「已推送」只存最近一个窗口在内存里：重启后同一时刻最多补发一次，客户端去重兜住。不建表、不改用药表结构。
 - WebToApp 原生通道（APK 导出配置里的轮询/WebSocket 服务）在 App 后台也能工作；浏览器兜底轮询只在页面打开时生效，依赖「通知 polyfill」。
+- WebToApp 的 APK 导出配置是静态的（`app_config.json`），页面 JS 无法修改；登录 JWT 不能按用户填进去。原生静态通道只适合「一个 APK = 一个固定身份」，多用户场景请用浏览器兜底轮询或 `NativeBridge.scheduleNotification` 本地排程（登录后按当前用户排，退出时按 tag 取消）。
 
 **关键约定**
 - WebSocket 路径 `/api/reminders/ws?token=<JWT>`，握手时鉴权；HTTP 轮询 `/api/reminders/due` 用 `Authorization: Bearer <JWT>`，与全站一致。

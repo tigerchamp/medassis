@@ -104,29 +104,26 @@ npm test
 - 时间按**北京时间**计算；只推送 `reminder=true`、`status=active`、在起止日期内的用药。
 - 已发送记录只在**内存**中保留最近一个窗口：后端重启后同一时刻的提醒可能补发一次，客户端去重兜住。
 
-### WebToApp 编辑器配置（打包 APK 时）
+### WebToApp 静态配置的边界（重要）
 
-1. 「编辑通用配置 → APK 导出 → 通知」打开，按导出类型选择**轮询**或 **WebSocket**（二选一即可，都填会收到两次）：
-   - 轮询：`pollUrl = https://你的域名/api/reminders/due?lookaheadMinutes=15`，`pollInterval = 5` 分钟，Header：`Authorization: Bearer <登录 token>`。
-   - WebSocket：`wsUrl = wss://你的域名/api/reminders/ws`，Header 同上。
-   - 两种服务都会把收到的 `{ title, body, url }` JSON 直接转成系统通知，无需 `NativeBridge` 或其他桥接对象。
-2. 「编辑通用配置 → 特殊设置 → 通知 polyfill」打开，让页面里的 `new Notification()` 也进系统通知栏（浏览器兜底通道需要）。
+WebToApp 把「编辑通用配置 → APK 导出 → 通知」里的 `pollUrl` / `wsUrl` / Headers / 认证 Token 写进 APK 内的 `app_config.json`，原生通知服务启动时读取，页面 JS 无法修改。也就是说这些字段对一台设备上的所有用户都是**同一个固定值**：
+
+- **不能填用户的登录 JWT**：登录后页面里拿到的 token 是动态签发的，没法回写进已经打包好的 APK；就算硬填一个，7 天后过期，而且所有用户共用同一身份，家庭数据会串。
+- 轮询服务不带设备标识；WebSocket 服务会带 `X-Device-Id`（设备 ID，不是用户 ID），默认也不认识本项目的用户体系。
+
+所以原生静态通道只适合「一个 APK = 一个固定身份」的场景（例如单人自用、设备专属推送码），**不适合本项目这种多用户多家庭的应用**。
+
+### 三条可行路径
+
+1. **页面内轮询（已实现，零配置）**：`js/reminders.js` 在登录后用当前登录 token 每分钟拉 `/api/reminders/due`，走 Web Notification polyfill 弹系统通知。只在前台 / 页面存活时生效；开启「特殊设置 → 通知 polyfill」即可。
+2. **本地闹钟排程（推荐，按用户动态且后台可触发）**：登录后由页面读取当前用户的用药计划，调用 WebToApp 原生桥 `NativeBridge.scheduleNotification` 把未来的服药时间排成本地通知（tag 用稳定 id 防重复）。不依赖任何静态 token，通知按当前登录用户生成；系统闹钟在进程被回收后仍会触发（OEM 省电策略仍可能延迟）。需在「特殊设置 → 原生桥」打开「定时通知」能力（默认开启），退出登录时用 `cancelNotification(tag)` 清理。卸载 / 更新应用或清除数据后闹钟会丢，页面下次打开时重排即可。
+3. **原生静态通道 + 设备绑定（需改造服务端和 APK）**：静态 `wsUrl` 不带 JWT，服务端按 `X-Device-Id` 关联该设备最后登录的用户，页面登录时把设备 ID 与用户绑定。改动较大，留作后续。
+
+### 编辑器配置（仅当使用原生静态通道时）
+
+1. 「编辑通用配置 → APK 导出 → 通知」打开，按导出类型选择轮询或 WebSocket（二选一即可，都填会收到两次）：
+   - 轮询：`pollUrl` 填通知接收地址，`pollInterval = 5` 分钟；Header 里填该 APK 固定的推送凭证。
+   - WebSocket：`wsUrl` 填通知推送地址；Header 同上，或在地址后加 `?token=<固定推送码>`。
+   - 这里的 token 是**打包时固定的推送凭证**，不是某个用户的登录 JWT。两种服务都把收到的 `{ title, body, url }` JSON 直接转成系统通知，无需 `NativeBridge`。
+2. 「编辑通用配置 → 特殊设置 → 通知 polyfill」打开，让页面里的 `new Notification()` 也进系统通知栏（页面内轮询需要）。
 3. 若希望 App 完全退出后仍能收到，再开启「后台运行 / 自启动」——WebToApp 的通知服务本身是前台服务，但系统省电策略仍可能冻结进程。
-
-> 注意：轮询/WebSocket 的鉴权 Header 需要登录 token。WebToApp 的导出配置是静态的，token 登录后才能在页面里拿到；
-> 因此实际部署建议二选一：
-> - **简单方案（推荐先跑通）**：只开通知 polyfill + 浏览器兜底轮询——页面打开时由 `js/reminders.js` 每分钟拉取一次（App 在前台时生效）。
-> - **完整后台方案**：把通知服务地址指向一个带长期有效 token（或专用推送 token）的后端实例，再填进 APK 导出配置。
-> 页面登录后会把可用的通知配置写到 `window.__wtaReminderConfig` 供调试读取。
-
-### 登录 token 从哪来、怎么填
-
-这里的 `<登录 token>` 就是登录后后端返回的 JWT（不是 `.env` 里的 `JWT_SECRET`，那个是服务端签名密钥，不能填进 Header）。获取方式：
-
-1. 在 App / 网页里用手机号密码正常登录，登录接口 `POST /api/auth/login` 的响应直接带 `token` 字段；前端已把它存进 `localStorage` 的 `fh_token`，以后请求会自动带上 `Authorization: Bearer <token>`。
-2. 调试时要看当前 token：浏览器 DevTools → Application → Local Storage → `fh_token`；或在已登录页面控制台执行 `localStorage.getItem('fh_token')`。页面登录后也可用 `window.__wtaReminderConfig.polling.headers` / `.websocket.headers` 直接读到拼好的鉴权头。
-3. 把 token 原样填进 WebToApp 编辑器的 Header 输入框，格式是 `Authorization: Bearer <token>`（Bearer 后一个空格，再粘贴 token 本体，尖括号不要保留）。两种导出类型二选一：
-   - 轮询：`pollUrl = https://你的域名/api/reminders/due?lookaheadMinutes=15`，Header 填 `Authorization: Bearer <上面拿到的 token>`。
-   - WebSocket：`wsUrl = wss://你的域名/api/reminders/ws`，Header 同上；浏览器原生 WebSocket 不能自定义 Header 时，可在地址后加 `?token=<token>`（服务端同时支持 query token）。
-
-token 由后端用 `JWT_SECRET` 签名、默认 7 天有效（`JWT_EXPIRES_IN` 可调整），过期后要重新登录换新 token；别把它写死进公开仓库或前端代码。
