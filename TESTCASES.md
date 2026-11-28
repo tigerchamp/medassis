@@ -270,7 +270,7 @@
 | `js/app.js` `promptSelect` / `adoptSelects` / `_initSelectAdoption`（表单下拉自研 picker） | M7-16 |
 | `js/pages.js` `PageFamily`（家庭组点击切换 + 管理员手动添加成员） | M7-17 + M7-19 + M7-19C |
 | `backend/src/utils/familyAccess.js` / `elderController.js`（成员编辑与删除权限） | M1.2 全部 + M7-19 |
-| `backend/src/services/reminderService.js` / `reminderHub.js` / `routes/reminders.js` / `js/reminders.js`（用药提醒） | M12 全部（`test/reminders.test.js`、`test/reminderHub.test.js`、`test/reminderEndpoint.test.js`） |
+| `backend/src/services/reminderService.js` / `reminderScheduleService.js` / `reminderHub.js` / `routes/reminders.js` / `js/reminders.js`（用药提醒） | M12 全部（`test/reminders.test.js`、`test/reminderSchedule.test.js`、`test/reminderBridge.test.js`、`test/reminderHub.test.js`、`test/reminderEndpoint.test.js`） |
 
 
 | `js/app.js` `App.promptDate`（日期弹框，别的页面也会用） | M7-14 |
