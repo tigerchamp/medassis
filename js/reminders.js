@@ -1,26 +1,26 @@
 /**
- * 用药提醒通知桥接（WebToApp 专用通道 + 浏览器兜底）
+ * 用药提醒通知桥接（WebToApp 本地闹钟 + 浏览器兜底）
  *
- * WebToApp 的通知服务是跑在独立前台服务里的，页面关掉/退到后台也能工作，
- * 所以优先把「拉取地址 + 鉴权头」交给它的 WebSocket / 轮询服务：
- *   - WebSocket：编辑器「通知 → WebSocket」填 wss://…/api/reminders/ws，
- *     Header 里带 Authorization: Bearer <token>；服务收到任意 {title,body,url} JSON 就弹通知。
- *   - 轮询：编辑器「通知 → URL 轮询」填 https://…/api/reminders/due
- *     （每 5 分钟，Header 同上）；接口只返回未来 15 分钟内的提醒，服务按 id 去重。
- * 两个通道都由 WebToApp 自己维持长连接/定时唤醒，不走页面 JS。
+ * WebToApp 能通过 NativeBridge 把服药时间排成 Android 本地通知：闹钟由系统持有，
+ * App 退到后台甚至进程被回收后仍可触发，是唯一按当前登录用户动态生成、且不依赖
+ * 静态 token 的后台通知方案。能力开关见 README「安卓系统用药提醒」。
  *
- * 浏览器里仍保留一个轻量轮询：打开页面时拉一次，命中则走 Web Notification polyfill
- * （编辑器需开启「通知 polyfill」）；不依赖 WebToApp 的桥接对象名，避免版本漂移。
+ * 页面里仍保留每分钟拉 /api/reminders/due 的兜底轮询，走 Web Notification polyfill：
+ * 没有原生桥的浏览器、或用户只开了 polyfill 时也能在前台收到提醒。
  */
 'use strict';
 
 const ReminderBridge = {
     storageKey: 'fh_reminder_seen',
+    scheduleKey: 'fh_reminder_schedule',
     pollIntervalMs: 60 * 1000,
+    scheduleDays: 7,
     lookaheadMinutes: 15,
     _timer: null,
     _running: false,
     _seen: null,
+    _nativeRetry: null,
+    _nativeRetryCount: 0,
 
     _getSeen() {
         if (this._seen) return this._seen;
@@ -39,10 +39,27 @@ const ReminderBridge = {
         try { localStorage.setItem(this.storageKey, JSON.stringify(trimmed)); } catch (e) { /* ignore */ }
     },
 
-    /**
-     * 把 WebToApp 导出所需的通知配置写到 window 上，供编辑器/调试脚本读取；
-     * 真正的地址要填进 APK 导出卡片的通知配置里，见 README 的「安卓通知」章节。
-     */
+    _readScheduleTags() {
+        let v;
+        try { v = JSON.parse(localStorage.getItem(this.scheduleKey) || '[]'); } catch (e) { return []; }
+        if (!Array.isArray(v)) return [];
+        // 兼容早期纯字符串 tag 的缓存；没有 triggerAt 的项无法判断未来性，保留但不会误取消
+        return v.map(item => typeof item === 'string' ? { tag: item, triggerAt: 0 } : item)
+            .filter(item => item && item.tag);
+    },
+
+    _writeScheduleTags(tags) {
+        try { localStorage.setItem(this.scheduleKey, JSON.stringify(tags)); } catch (e) { /* ignore */ }
+    },
+
+    /** WebToApp 是否注入了可用的定时通知桥；未开启原生桥/定时通知能力时返回 null */
+    _native() {
+        const bridge = window.NativeBridge;
+        if (!bridge || typeof bridge.scheduleNotification !== 'function') return null;
+        return bridge;
+    },
+
+    /** 把 WebToApp 导出所需的静态通知配置写到 window 上，仅供调试查看，原生服务不读取 */
     buildNativeConfig(token) {
         const base = (window.API_BASE || '').replace(/\/+$/, '');
         if (!token) return null;
@@ -59,6 +76,69 @@ const ReminderBridge = {
                 headers: JSON.stringify({ 'Authorization': authHeader }),
             },
         };
+    },
+
+    /** 登录 / 用药变更后重排本地闹钟：用稳定 tag 覆盖旧闹钟，取消不再需要的（如已删除、已改时间） */
+    async refreshSchedule() {
+        const token = localStorage.getItem('fh_token');
+        if (!token) return;
+        const native = this._native();
+        if (!native) {
+            // 原生桥可能比页面 JS 晚注入：App 启动时退避重试几次，Web 端自然放弃
+            if (this._nativeRetryCount < 5 && typeof window !== 'undefined') {
+                this._nativeRetryCount++;
+                if (this._nativeRetry) clearTimeout(this._nativeRetry);
+                this._nativeRetry = setTimeout(() => this.refreshSchedule(), 1000);
+            }
+            return;
+        }
+        this._nativeRetryCount = 0;
+        let data;
+        try {
+            const res = await fetch(`${(window.API_BASE || '').replace(/\/+$/, '')}/api/reminders/schedule?days=${this.scheduleDays}`, {
+                headers: { 'Authorization': `Bearer ${token}` },
+            });
+            if (!res.ok) return;
+            data = await res.json();
+        } catch (e) { return; }
+
+        const plan = (data.notifications || []).filter(n => n && n.tag && n.triggerAt > Date.now());
+        const desired = new Set(plan.map(n => n.tag));
+        // 只取消「之前排过、现在不再需要」的未来闹钟。已触发的通知和闹钟共用 tag，
+        // 但它的 triggerAt 已过去、不在计划里，留给用户自己清掉，不要在这里误关。
+        const previous = this._readScheduleTags().filter(t => t && t.triggerAt > Date.now());
+        previous.forEach(item => {
+            if (!desired.has(item.tag) && typeof native.cancelNotification === 'function') {
+                try { native.cancelNotification(item.tag); } catch (e) { /* ignore */ }
+            }
+        });
+
+        const kept = [];
+        plan.forEach(n => {
+            let ok = false;
+            try {
+                ok = native.scheduleNotification(JSON.stringify({
+                    title: n.title || '用药提醒',
+                    body: n.body || '该吃药了',
+                    triggerAt: n.triggerAt,
+                    tag: n.tag,
+                })) !== false;
+            } catch (e) { /* 桥版本差异，静默跳过 */ }
+            if (ok) kept.push({ tag: n.tag, triggerAt: n.triggerAt });
+        });
+        this._writeScheduleTags(kept);
+    },
+
+    /** 退出登录 / 切换用户时取消本机所有由本应用排的闹钟，避免把上一个用户的提醒留给下一个人 */
+    clearSchedule() {
+        const native = this._native();
+        const items = this._readScheduleTags();
+        if (native && typeof native.cancelNotification === 'function') {
+            items.forEach(item => {
+                try { native.cancelNotification(item.tag); } catch (e) { /* ignore */ }
+            });
+        }
+        this._writeScheduleTags([]);
     },
 
     async check() {
@@ -111,11 +191,13 @@ const ReminderBridge = {
         this._running = false;
     },
 
-    /** 登录态变化时调用：有 token 就启动浏览器侧兜底轮询 */
+    /** 登录态变化时调用：有 token 就启动浏览器兜底轮询，并（若有原生桥）重排本地闹钟 */
     sync() {
         const token = localStorage.getItem('fh_token');
         window.__wtaReminderConfig = this.buildNativeConfig(token);
-        if (token) this.start(); else this.stop();
+        if (!token) { this.stop(); this.clearSchedule(); return; }
+        this.start();
+        this.refreshSchedule();
     },
 };
 

@@ -3595,6 +3595,7 @@ const PageMedEdit = {
             });
 
             App.toast('已保存，历史记录已归档');
+            if (window.ReminderBridge) ReminderBridge.refreshSchedule();
             PageMedEdit.loadContent();
         } catch (err) {
             App.toast('保存失败: ' + err.message);
@@ -3630,6 +3631,7 @@ const PageMedEdit = {
             App.toast(endDate === today
                 ? '用药已结束，已归档到历史记录'
                 : `用药已结束（结束日期 ${endDate}），已归档到历史记录`);
+            if (window.ReminderBridge) ReminderBridge.refreshSchedule();
             PageMedEdit.loadContent();
         } catch (err) {
             App.toast('操作失败: ' + err.message);
@@ -3641,6 +3643,7 @@ const PageMedEdit = {
         try {
             await Api.medications.delete(medId);
             App.toast('已删除');
+            if (window.ReminderBridge) ReminderBridge.refreshSchedule();
             PageMedEdit.loadContent();
         } catch (err) {
             App.toast('删除失败: ' + err.message);

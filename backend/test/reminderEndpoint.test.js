@@ -66,3 +66,33 @@ test('登录后只返回窗口内未推送过的提醒', async () => {
   assert.equal(data2.notifications.length, 0, '同一时刻的提醒只推一次');
   fakePool.query = originalQuery;
 });
+
+test('本地闹钟排程接口按当前家庭用药返回未来服药点', async () => {
+  // 排 5 分钟后的服药点：本地闹钟不能排在已经过去的时刻
+  const now = new Date(Date.now() + 5 * 60000 + 8 * 3600 * 1000);
+  const hh = String(now.getUTCHours()).padStart(2, '0');
+  const mm = String(now.getUTCMinutes()).padStart(2, '0');
+  fakePool._reset();
+  db.medications.push({
+    id: 'sched-med-1', elder_id: db.elders[0].id, family_id: db.families[0].id,
+    name: '排程药', dose: '1片', times: JSON.stringify([`${hh}:${mm}`]),
+    start_date: '2024-01-01', end_date: null, reminder: true, status: 'active',
+  });
+  const originalQuery = fakePool.query;
+  fakePool.query = async (sql, params) => {
+    if (String(sql).includes('FROM medications m')) {
+      const med = { ...db.medications.find(x => x.id === 'sched-med-1') };
+      med.times = JSON.parse(med.times);
+      return [[med]];
+    }
+    if (String(sql).includes('FROM users')) return [[db.users[0]]];
+    return originalQuery(sql, params);
+  };
+  const token = jwt.sign({ userId: db.users[0].id, familyId: db.families[0].id }, process.env.JWT_SECRET);
+  const res = await request('/api/reminders/schedule?days=1', token);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.ok(Array.isArray(data.notifications));
+  assert.ok(data.notifications.some(n => n.title === '用药提醒' && n.tag && n.triggerAt > Date.now()));
+  fakePool.query = originalQuery;
+});

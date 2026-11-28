@@ -94,27 +94,32 @@ npm test
 
 ## 📱 安卓系统用药提醒（WebToApp）
 
-用药计划保存后，后端按服药时间生成提醒；App 内通过 WebToApp 的通知服务弹出**系统通知**，App 退到后台也生效。
+用药计划保存后，由后端按北京时间生成服药时间；App 内通过 WebToApp 原生能力弹**系统通知**，退到后台也能触发。
 
-### 后端
+### 后端接口
 
-- `GET /api/reminders/due?lookaheadMinutes=15`：带 JWT 请求，返回未来 15 分钟内应推送的提醒：
-  `{ notifications: [{ id, title, body, url }, ...], serverTime }`。
-  `id` 由「用药 ID + 日期 + 时间」组成，客户端按 `id` 去重，重复拉取不会重复弹通知。
-- 时间按**北京时间**计算；只推送 `reminder=true`、`status=active`、在起止日期内的用药。
-- 已发送记录只在**内存**中保留最近一个窗口：后端重启后同一时刻的提醒可能补发一次，客户端去重兜住。
+- `GET /api/reminders/due?lookaheadMinutes=15`：JWT 鉴权，返回未来 15 分钟内应推送的提醒 `{ notifications: [{ id, title, body, url }, ...], serverTime }`。`id` 由「用药 ID + 日期 + 时间」组成，供浏览器兜底轮询按 id 去重。
+- `GET /api/reminders/schedule?days=7`：JWT 鉴权，返回未来 N 天（默认 7，最大 30）要排的本地通知 `{ notifications: [{ tag, title, body, triggerAt, time, date, medicationId }], serverTime }`。`triggerAt` 是毫秒级 UTC 时间戳，直接交给 `NativeBridge.scheduleNotification`。
+- 两者都按北京时间算，只取 `reminder=true`、`status=active`、在起止日期内的用药，并按当前家庭组隔离。
 
-### WebToApp 编辑器配置（打包 APK 时）
+### 方案一：本地闹钟排程（已实现，推荐）
 
-1. 「编辑通用配置 → APK 导出 → 通知」打开，按导出类型选择**轮询**或 **WebSocket**（二选一即可，都填会收到两次）：
-   - 轮询：`pollUrl = https://你的域名/api/reminders/due?lookaheadMinutes=15`，`pollInterval = 5` 分钟，Header：`Authorization: Bearer <登录 token>`。
-   - WebSocket：`wsUrl = wss://你的域名/api/reminders/ws`，Header 同上。
-   - 两种服务都会把收到的 `{ title, body, url }` JSON 直接转成系统通知，无需 `NativeBridge` 或其他桥接对象。
-2. 「编辑通用配置 → 特殊设置 → 通知 polyfill」打开，让页面里的 `new Notification()` 也进系统通知栏（浏览器兜底通道需要）。
-3. 若希望 App 完全退出后仍能收到，再开启「后台运行 / 自启动」——WebToApp 的通知服务本身是前台服务，但系统省电策略仍可能冻结进程。
+页面登录后用当前 token 拉 `/api/reminders/schedule?days=7`，把未来 7 天的服药时间通过 `NativeBridge.scheduleNotification` 排成 Android 本地通知。tag 为稳定 id，重复打开只会覆盖旧闹钟；新增 / 修改 / 结束 / 删除用药、退出登录都会自动重排或取消。闹钟由 Android AlarmManager 持有，App 退到后台甚至进程被回收后仍可触发；不依赖任何静态 token，通知按当前登录用户生成。
 
-> 注意：轮询/WebSocket 的鉴权 Header 需要登录 token。WebToApp 的导出配置是静态的，token 登录后才能在页面里拿到；
-> 因此实际部署建议二选一：
-> - **简单方案（推荐先跑通）**：只开通知 polyfill + 浏览器兜底轮询——页面打开时由 `js/reminders.js` 每分钟拉取一次（App 在前台时生效）。
-> - **完整后台方案**：把通知服务地址指向一个带长期有效 token（或专用推送 token）的后端实例，再填进 APK 导出配置。
-> 页面登录后会把可用的通知配置写到 `window.__wtaReminderConfig` 供调试读取。
+编辑器配置：
+
+1. 「特殊设置 → 原生桥」打开 `NativeBridge`，在能力列表勾选「定时通知」（`notificationScheduled`，默认开启）。这一步决定 `NativeBridge.scheduleNotification` 是否可用。
+2. 「特殊设置 → 通知 polyfill」可一并打开，让浏览器兜底轮询也进系统通知栏（App 前台时多一层保险）。
+3. 系统设置里允许该 App 的通知权限；希望进程被冻结后仍准时触发，再关闭电池优化 / 允许后台运行。Android 12+ 未授予精确闹钟权限时 WebToApp 会自动退回近似闹钟，可能延迟几分钟。
+
+卸载 / 更新应用或清除数据后闹钟会丢，页面下次打开时自动重排。
+
+### 方案二：浏览器兜底轮询（前台生效）
+
+`js/reminders.js` 在登录后每分钟拉 `/api/reminders/due`，走 Web Notification polyfill 弹通知。只在页面存活 / App 前台时生效，无需额外原生配置；开启「特殊设置 → 通知 polyfill」即可。
+
+### 关于 APK 导出里的静态通知配置
+
+WebToApp 把「APK 导出 → 通知」里的 `pollUrl` / `wsUrl` / Headers 写进 APK 内的 `app_config.json`，对所有用户都是同一个固定值，**不能填用户的登录 JWT**（运行时签发、7 天过期、多用户共用会串家庭数据）。静态通道只适合「一个 APK = 一个固定身份」，本项目多用户场景请用上面的本地闹钟方案。
+
+页面登录后会把对应的动态配置写到 `window.__wtaReminderConfig`，仅用于调试查看，原生服务不会读取。

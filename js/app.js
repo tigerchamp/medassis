@@ -3526,6 +3526,7 @@ const App = {
         this.state.currentMemberId = null;
         this.state.pageHistory = [];
         ReminderBridge.stop();
+        ReminderBridge.clearSchedule();
         window.__wtaReminderConfig = null;
         this.switchPage('login');
     },
@@ -3640,6 +3641,7 @@ const App = {
                 fileIds: fileIds.length > 0 ? fileIds : undefined,
             });
             FormDraft.clearHere(document.getElementById('medName'));
+            ReminderBridge.refreshSchedule();
             this.toast('添加成功');
             this.goBack();
         } catch (err) { this.toast(err.message); }
