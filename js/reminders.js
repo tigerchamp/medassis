@@ -22,6 +22,22 @@ const ReminderBridge = {
     _nativeRetry: null,
     _nativeRetryCount: 0,
 
+    /**
+     * 临时调试日志：把排程结果摘要打进 WebView console，WebToApp 的 PrintBridge 会
+     * 收集到导出的 app_log.txt。只打数量 / tag / 未来性，不打 token、标题和正文。
+     * 排查完在 WebView console 执行 localStorage.setItem('fh_reminder_debug', 'off') 即关闭，
+     * 无需重新打包。
+     */
+    _debugEnabled() {
+        try { return localStorage.getItem('fh_reminder_debug') !== 'off'; } catch (e) { return true; }
+    },
+
+    _debugLog(msg, meta) {
+        if (!this._debugEnabled()) return;
+        const payload = meta === undefined ? '' : ' ' + JSON.stringify(meta);
+        console.log('[FH-REMINDER-DEBUG] ' + msg + payload);
+    },
+
     _getSeen() {
         if (this._seen) return this._seen;
         let arr = [];
@@ -84,6 +100,7 @@ const ReminderBridge = {
         if (!token) return;
         const native = this._native();
         if (!native) {
+            this._debugLog('未检测到原生桥，跳过本地排程', { retry: this._nativeRetryCount });
             // 原生桥可能比页面 JS 晚注入：App 启动时退避重试几次，Web 端自然放弃
             if (this._nativeRetryCount < 5 && typeof window !== 'undefined') {
                 this._nativeRetryCount++;
@@ -98,11 +115,28 @@ const ReminderBridge = {
             const res = await fetch(`${(window.API_BASE || '').replace(/\/+$/, '')}/api/reminders/schedule?days=${this.scheduleDays}`, {
                 headers: { 'Authorization': `Bearer ${token}` },
             });
-            if (!res.ok) return;
+            if (!res.ok) {
+                this._debugLog('排程接口返回非 200', { status: res.status });
+                return;
+            }
             data = await res.json();
-        } catch (e) { return; }
+        } catch (e) {
+            this._debugLog('排程接口请求失败', { error: String((e && e.message) || e) });
+            return;
+        }
 
-        const plan = (data.notifications || []).filter(n => n && n.tag && n.triggerAt > Date.now());
+        const all = data.notifications || [];
+        const now = Date.now();
+        const futureItems = all.filter(n => n && n.tag && n.triggerAt > now);
+        const pastItems = all.filter(n => n && n.tag && n.triggerAt <= now);
+        const plan = futureItems;
+        this._debugLog('排程返回摘要', {
+            total: all.length,
+            future: futureItems.length,
+            past: pastItems.length,
+            tags: futureItems.slice(0, 20).map(n => n.tag),
+            firstTriggerAt: futureItems.length ? futureItems[0].triggerAt : null,
+        });
         const desired = new Set(plan.map(n => n.tag));
         // 只取消「之前排过、现在不再需要」的未来闹钟。已触发的通知和闹钟共用 tag，
         // 但它的 triggerAt 已过去、不在计划里，留给用户自己清掉，不要在这里误关。
@@ -127,6 +161,7 @@ const ReminderBridge = {
             if (ok) kept.push({ tag: n.tag, triggerAt: n.triggerAt });
         });
         this._writeScheduleTags(kept);
+        this._debugLog('本地闹钟提交结果', { requested: plan.length, accepted: kept.length });
     },
 
     /** 退出登录 / 切换用户时取消本机所有由本应用排的闹钟，避免把上一个用户的提醒留给下一个人 */
