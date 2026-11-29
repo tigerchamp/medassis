@@ -76,6 +76,8 @@ function formatMedUsage(m) {
     return parts.join(' ') || '';
 }
 
+const DRUG_CATEGORIES = ['儿科用药', '妇科用药', '五官用药', '皮肤用药', '抗肿瘤药', '激素与内分泌', '泌尿与前列腺', '消毒护理', '心血管用药', '降压药', '降糖药', '降脂药', '抗菌消炎', '抗病毒药', '抗过敏药', '止咳化痰', '感冒用药', '解热镇痛', '肠胃用药', '风湿骨痛', '补益营养', '维生素矿物质', '镇静助眠', '其他'];
+
 // 根据药品名称（剂型关键字）选择合适的 FontAwesome 图标
 function getDrugIcon(name) {
     const n = String(name || '');
@@ -2858,7 +2860,8 @@ const PageAddDrug = {
                 </div>
             </div>
             <div class="form-group"><label>服药人 *</label><select id="drugElder">${elderOptions || '<option value="">请先添加家庭成员</option>'}</select></div>
-            <div class="form-group"><label>药品名称 *</label><input id="drugName" placeholder="输入名称或拼音首字母（如 SHP）" autocomplete="off" onclick="DrugSuggest.showSuggestions(this)" oninput="DrugSuggest.onInput(this,'drugCodeHidden',{specDosage:'specDosage',specDosageUnit:'specDosageUnit',unitCapacity:'unitCap',unitCapacityUnit:'unitCapUnit',manufacturer:'drugManu'})"><input type="hidden" id="drugCodeHidden"></div>
+            <div class="form-group"><label>药品名称 *</label><input id="drugName" placeholder="输入名称或拼音首字母（如 SHP）" autocomplete="off" onclick="DrugSuggest.showSuggestions(this)" oninput="DrugSuggest.onInput(this,'drugCodeHidden',{specDosage:'specDosage',specDosageUnit:'specDosageUnit',unitCapacity:'unitCap',unitCapacityUnit:'unitCapUnit',manufacturer:'drugManu'}, PageAddDrug.onCategoryChange)"><input type="hidden" id="drugCodeHidden"></div>
+            <div class="form-group"><label>药品分类 <span style="color:#64748b;font-size:12px;font-weight:400;">（自动判定，可修改）</span></label><select id="drugCategory" onchange="this._userPicked=true">${DRUG_CATEGORIES.map(c => `<option value="${c}"${c === '其他' ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
             <div class="form-group"><label>规格（每片/袋含量） *</label><div style="display:flex;gap:8px"><input id="specDosage" type="number" step="1" min="0" placeholder="如 0.25" style="flex:2"><select id="specDosageUnit" style="flex:1"><option value="g">g</option><option value="mg">mg</option><option value="ml">ml</option><option value="μg">μg</option></select></div></div>
             <div class="form-group"><label>单位容量（每盒/瓶数量） *</label><div style="display:flex;gap:8px"><input id="unitCap" type="number" step="1" min="0" placeholder="如 20" style="flex:2"><select id="unitCapUnit" style="flex:1"><option value="片">片</option><option value="粒">粒</option><option value="袋">袋</option><option value="支">支</option><option value="瓶">瓶</option><option value="贴">贴</option></select></div></div>
             <div class="form-group"><label>生产厂商</label><input id="drugManu" placeholder="生产单位"></div>
@@ -2872,6 +2875,22 @@ const PageAddDrug = {
 
     afterRender() {
         ImageUploader.init('drugImages');
+        // 页面渲染后按当前药名同步一次分类（草稿恢复场景）
+        setTimeout(() => PageAddDrug.onCategoryChange(), 0);
+    },
+
+    // 名称变化时自动判定分类；用户手动改过的分类不再被覆盖
+    async onCategoryChange() {
+        const nameEl = document.getElementById('drugName');
+        const catEl = document.getElementById('drugCategory');
+        if (!nameEl || !catEl) return;
+        const name = nameEl.value.trim();
+        if (!name) return;
+        if (catEl._userPicked) return;
+        try {
+            const r = await Api.drugLibrary.classify({ name });
+            if (r && r.category && nameEl.value.trim() === name && !catEl._userPicked) catEl.value = r.category;
+        } catch (e) { /* 分类失败保留上一次选择 */ }
     },
 
     // 粘贴药盒/说明书文本自动识别：event 来自 onpaste，传 null 时从文本框读取（手动点"识别"按钮）
