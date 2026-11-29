@@ -224,7 +224,8 @@ function _generateGrams(text, n = 2) {
  */
 async function _recallCandidates(query, familyUserIds) {
   const name = query.name;
-  const selectFields = 'code, name, pinyin_abbr, specification, spec_dosage, spec_dosage_unit, unit_capacity, unit_capacity_unit, manufacturer';
+  // 说明书页按名称检索时要能直接读到 description，已入库的说明书不再重复调 ShowAPI
+  const selectFields = 'code, name, pinyin_abbr, specification, spec_dosage, spec_dosage_unit, unit_capacity, unit_capacity_unit, manufacturer, description';
   const scope = '(owner_user_id IS NULL OR owner_user_id IN (?))';
 
   const [exact] = await getPool().query(
