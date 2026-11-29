@@ -123,3 +123,13 @@ npm test
 WebToApp 把「APK 导出 → 通知」里的 `pollUrl` / `wsUrl` / Headers 写进 APK 内的 `app_config.json`，对所有用户都是同一个固定值，**不能填用户的登录 JWT**（运行时签发、7 天过期、多用户共用会串家庭数据）。静态通道只适合「一个 APK = 一个固定身份」，本项目多用户场景请用上面的本地闹钟方案。
 
 页面登录后会把对应的动态配置写到 `window.__wtaReminderConfig`，仅用于调试查看，原生服务不会读取。
+
+### 排查用的调试日志（临时）
+
+`js/reminders.js` 会在 WebView console 打印 `[FH-REMINDER-DEBUG]` 开头的排程摘要，WebToApp 的日志导出会把 console 写进 `app_log.txt`。日志只含条数、tag 和是否在未来，不含 token 或药品内容。关注三类行：
+
+- `未检测到原生桥`：NativeBridge 未注入或未开「定时通知」能力，本地闹钟不会排。
+- `排程返回摘要`：看 `total`（接口返回条数）、`future`（未来可排条数）和 `tags`；`total=0` 说明接口按当前用户没查到可排的用药。
+- `本地闹钟提交结果`：`requested` 是准备排的条数，`accepted` 是原生桥接受的条数；两者不一致说明 `scheduleNotification` 调用失败。
+
+排查完在 WebView console 执行 `localStorage.setItem('fh_reminder_debug', 'off')` 即可关闭，无需重新打包；执行 `removeItem('fh_reminder_debug')` 可重新打开。
