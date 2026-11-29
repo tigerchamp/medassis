@@ -3160,6 +3160,8 @@ const PageDrugInfo = {
     async afterRender() {
         const drugCode = App.state.currentDrugCode || '';
         const drugName = App.state.currentDrugName || '';
+        const drugSpec = App.state.currentDrugSpec || '';
+        const drugManufacturer = App.state.currentDrugManufacturer || '';
         let d = null;
 
         if (drugCode) {
@@ -3172,7 +3174,7 @@ const PageDrugInfo = {
             }
         } else {
             try {
-                const res = await Api.drugLibrary.search(drugName, 1);
+                const res = await Api.drugLibrary.search({ name: drugName, specification: drugSpec, manufacturer: drugManufacturer }, 1);
                 const drugs = res.drugs || [];
                 if (drugs.length > 0) {
                     d = drugs[0];
@@ -3196,16 +3198,10 @@ const PageDrugInfo = {
                 const params = {};
                 if (d.code) params.code = d.code;
                 else if (d.name) params.name = d.name;
-                App.toast('正在获取药品说明书...');
+                // 获取说明书是后台补全，成功/未配置/未找到都不打扰用户，只在失败时提示
                 const fetchRes = await Api.drugLibrary.fetchInfo(params);
                 if (fetchRes && fetchRes.drug) {
                     this._showInfo(fetchRes.drug);
-                    if (fetchRes.fetched) {
-                        App.toast('说明书已更新');
-                    } else if (fetchRes.note) {
-                        // 未配置 / 未找到都要说清原因，别让用户对着"暂无数据"猜
-                        App.toast(fetchRes.note);
-                    }
                 }
             } catch (err) {
                 console.warn('[fetchInfo] 获取失败:', err.message);
