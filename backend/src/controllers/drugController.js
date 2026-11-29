@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const { resolveDrugCode } = require('../utils/drugLibrary');
 const { getEntityFiles, setEntityFiles, deleteEntityFiles } = require('../utils/entityFiles');
 const { familyAccessFilter, canModifyElder } = require('../utils/familyAccess');
+const { DRUG_CATEGORIES, classifyDrug } = require('../utils/drugCategory');
 
 function fmtDateTime(d) {
   if (d instanceof Date) {
@@ -83,8 +84,10 @@ function computeStatus(expiryDate, currentStatus) {
 }
 
 function formatDrug(d) {
-  // 分类优先：type1(用户友好名如"肠胃用药") > category(药理学分类) > "其他"
-  let category = d.type1 || d.category || '';
+  // 分类优先：已是标准分类的直接用；否则按名称/适应症/药理学分类归一化判定
+  let category = DRUG_CATEGORIES.includes(d.type1) ? d.type1
+    : DRUG_CATEGORIES.includes(d.category) ? d.category
+    : classifyDrug({ name: d.name, type1: d.type1, category: d.category, indication: d.indication, syz: d.syz });
   return {
     id: d.id,
     familyId: d.family_id,
@@ -237,7 +240,7 @@ async function addDrug(req, res) {
   try {
     const familyId = req.familyId;
     const userId = req.user.id;
-    const { elderId, drugCode, name, specification, specDosage, specDosageUnit, unitCapacity, unitCapacityUnit, manufacturer, quantity, quantityUnit, expiryDate, note, fileIds } = req.body;
+    const { elderId, drugCode, name, specification, specDosage, specDosageUnit, unitCapacity, unitCapacityUnit, manufacturer, quantity, quantityUnit, expiryDate, note, fileIds, category } = req.body;
 
     if (!drugCode && !name) {
       return res.status(400).json({ error: '请选择或输入药品名称' });
@@ -263,7 +266,8 @@ async function addDrug(req, res) {
       unitCapacityUnit,
       manufacturer,
       ownerUserId: req.user.id,
-      familyUserIds
+      familyUserIds,
+      category
     });
 
     const finalName = resolved.name;

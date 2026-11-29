@@ -22,6 +22,7 @@ function _parseMatchQuery(query) {
 }
 const { fetchDrugInfo, parseDrugInfo, isConfigured } = require('../services/drugInfo');
 const logger = require('../utils/logger');
+const { DRUG_CATEGORIES, classifyDrug } = require('../utils/drugCategory');
 
 /**
  * 获取当前用户及其所在家庭组的全部用户ID（用于私有数据隔离）
@@ -142,7 +143,7 @@ async function check(req, res) {
  */
 async function add(req, res) {
   try {
-    const { name, specification, specDosage, specDosageUnit, unitCapacity, unitCapacityUnit, manufacturer, dosageForm, approvalNumber } = req.body;
+    const { name, specification, specDosage, specDosageUnit, unitCapacity, unitCapacityUnit, manufacturer, dosageForm, approvalNumber, category } = req.body;
     console.log('[drugLibrary.add] 收到请求 body=', JSON.stringify({ name, specification, specDosage, specDosageUnit, unitCapacity, unitCapacityUnit, manufacturer, dosageForm, approvalNumber }));
     const trimmed = (name || '').trim();
     if (!trimmed) { console.log('[drugLibrary.add] 药品名称为空, 返回400'); return res.status(400).json({ error: '药品名称不能为空' }); }
@@ -174,21 +175,25 @@ async function add(req, res) {
           specDosageUnit: norm.specDosageUnit,
           unitCapacity: norm.unitCapacity,
           unitCapacityUnit: norm.unitCapacityUnit,
-          manufacturer: norm.manufacturer
+          manufacturer: norm.manufacturer,
+          category: norm.category || ''
         },
         reused: true
       });
     }
 
+    const finalCategory = (DRUG_CATEGORIES.includes(category) && category !== '其他')
+      ? category
+      : classifyDrug({ name: trimmed, specification });
     const code = uuidv4();
     const pinyinAbbr = getPinyinAbbr(trimmed);
     console.log('[drugLibrary.add] 准备INSERT, code=', code, 'pinyinAbbr=', pinyinAbbr, 'owner_user_id=', req.user.id);
     await getPool().query(
-      `INSERT INTO drugs (code, approval_number, name, pinyin_abbr, dosage_form, specification, spec_dosage, spec_dosage_unit, unit_capacity, unit_capacity_unit, manufacturer, owner_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO drugs (code, approval_number, name, pinyin_abbr, dosage_form, specification, spec_dosage, spec_dosage_unit, unit_capacity, unit_capacity_unit, manufacturer, owner_user_id, category)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [code, approvalNumber || null, trimmed, pinyinAbbr, dosageForm || null, specification || null,
        specDosage || null, specDosageUnit || null, unitCapacity || null, unitCapacityUnit || null,
-       manufacturer || null, req.user.id]
+       manufacturer || null, req.user.id, finalCategory]
     );
     console.log('[drugLibrary.add] INSERT成功, code=', code, 'name=', trimmed);
     res.json({
@@ -199,7 +204,8 @@ async function add(req, res) {
         specDosageUnit: specDosageUnit || '',
         unitCapacity: unitCapacity || null,
         unitCapacityUnit: unitCapacityUnit || '',
-        manufacturer: manufacturer || ''
+        manufacturer: manufacturer || '',
+        category: finalCategory
       }
     });
   } catch (err) {
@@ -456,7 +462,17 @@ function _formatDrug(r, score) {
   return base;
 }
 
-module.exports = { search, getDrug, check, add, match, fetchInfo };
+/**
+ * 自动判定药品分类（添加药品时前端预填分类用）
+ * GET /api/drug-library/classify?name=xxx&category=&type1=&indication=
+ */
+function classify(req, res) {
+  const { name, category, type1, indication, syz } = req.query || {};
+  const result = classifyDrug({ name, category, type1, indication, syz });
+  res.json({ category: result, categories: DRUG_CATEGORIES });
+}
+
+module.exports = { search, getDrug, check, add, match, fetchInfo, classify };
 
 // ============ 格式化辅助 ============
 
@@ -475,7 +491,7 @@ function _formatDrugFields(r) {
     name: r.name,
     pinyinAbbr: r.pinyin_abbr,
     genericName: r.generic_name || '',
-    category: r.category || '',
+    category: DRUG_CATEGORIES.includes(r.category) ? r.category : classifyDrug({ name: r.name, type1: r.type1, category: r.category, indication: r.indication, syz: r.syz }),
     dosageForm: r.dosage_form,
     specification: r.specification,
     specDosage: specDosageVal,

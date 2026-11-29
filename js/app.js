@@ -308,8 +308,9 @@ const DrugSuggest = {
     _autoFillMap: null,
     _lockedIds: [], // 已废弃：改用 inputEl._dsLockedIds 每个输入框独立管理
 
-    onInput(inputEl, hiddenCodeId, autoFillMap) {
+    onInput(inputEl, hiddenCodeId, autoFillMap, onCategoryChange) {
         this._currentInput = inputEl;
+        if (inputEl) inputEl._dsCategoryCb = onCategoryChange || null;
         this._autoFillMap = autoFillMap || null;
         this._setHint(inputEl, '');
         this._markMatched(inputEl, false);
@@ -336,7 +337,10 @@ const DrugSuggest = {
         const q = inputEl.value.trim();
         this._hide();
         if (!q) return;
-        this._timer = setTimeout(() => this._search(inputEl, q), 220);
+        this._timer = setTimeout(() => {
+            this._search(inputEl, q);
+            if (inputEl && inputEl._dsCategoryCb) inputEl._dsCategoryCb();
+        }, 220);
     },
 
     // 点击药品名称输入框时，若已有内容则直接显示匹配下拉（不清除已选 code、不解锁字段）
@@ -399,6 +403,10 @@ const DrugSuggest = {
         if (inputEl) inputEl.value = drug.name;
         this._setHiddenCode(inputEl, drug.code);
         this._applyAutoFill(inputEl, drug);
+        if (drug.category && inputEl && inputEl._dsCategoryCb) {
+            const catEl = document.getElementById('drugCategory');
+            if (catEl && !catEl._userPicked) catEl.value = drug.category;
+        }
         this._markMatched(inputEl, true);
         this._setHint(inputEl, '');
         this._hide();
@@ -3873,6 +3881,7 @@ const App = {
                 quantity: parseInt(document.getElementById('drugQty').value) || 1,
                 quantityUnit: document.getElementById('drugQtyUnit')?.value || undefined,
                 expiryDate: document.getElementById('drugExp').value,
+                category: (document.getElementById('drugCategory') || {}).value || undefined,
                 note: document.getElementById('drugNote').value,
                 fileIds: fileIds.length > 0 ? fileIds : undefined,
             });
