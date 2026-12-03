@@ -235,6 +235,13 @@ const PageHome = {
 
     async loadContent(memberId) {
         try {
+            // 先按用药计划自动扣减库存余量，倒计时才有「递减」的数据基础。
+            // 之前只有药箱页触发，用户若只在首页看倒计时，余量永远不变 → 剩余天数恒定、建议日期天天往后涨。
+            try {
+                await Api.drugs.autoConsume();
+            } catch (e) {
+                console.warn('自动消耗计算失败（不影响加载）:', e);
+            }
             // 并行拉取：用药计划表 + 长期用药设置 + 药箱（用于长期用药提醒）
             const [medsRes, chronicRes, drugsRes] = await Promise.all([
                 Api.medications.getAll(memberId, true),
@@ -412,7 +419,7 @@ const PageHome = {
                         const warn = s.daysLeft <= 7 ? 'color:#dc2626;' : (s.daysLeft <= 14 ? 'color:#d97706;' : '');
                         const badgeColor = s.daysLeft <= 7 ? '#fee2e2' : (s.daysLeft <= 14 ? '#fef3c7' : '#e0f2fe');
                         const badgeText = s.daysLeft <= 7 ? '#991b1b' : (s.daysLeft <= 14 ? '#92400e' : '#075985');
-                        const suggestDate = new Date(todayTs + Math.max(1, s.daysLeft) * DAY_MS).toISOString().slice(0, 10);
+                        const suggestDate = calcRefillDate(today, s.daysLeft);
                         return `<div style="padding:10px 0;border-bottom:1px solid #f1f5f9;">
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                                 <span style="font-weight:600;color:#2b7a78;cursor:pointer;" onclick="App.viewDrugInfo('${s.name.replace(/'/g, "\\'")}','${(s.specification||'').replace(/'/g, "\\'")}','${(s.manufacturer||'').replace(/'/g, "\\'")}','${(s.drugCode||'').replace(/'/g, "\\'")}')">${s.name}</span>

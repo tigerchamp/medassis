@@ -830,13 +830,17 @@ async function autoConsume(req, res) {
 
       if (dailyConsumption <= 0) continue;
 
-      // 3. 找到匹配的库存记录（drug_code + elder_id, remaining_quantity > 0）
+      // 3. 找到匹配的库存记录（drug_code + elder_id）。
+      // 不能只筛 remaining_quantity > 0：历史入库行的余量是 NULL（等于满仓 quantity），
+      // 这些行永远进不了消耗计算，首页倒计时就一直不变。用 COALESCE 把 NULL 当作 quantity。
       const invAccess = familyAccessFilter(familyId, 'di.');
       const [invRows] = await getPool().query(`
-        SELECT di.id, di.remaining_quantity, di.last_auto_calc_date, di.created_at, di.expiry_date
+        SELECT di.id, di.quantity, di.remaining_quantity,
+               COALESCE(di.remaining_quantity, di.quantity) AS current_remaining,
+               di.last_auto_calc_date, di.created_at, di.expiry_date
         FROM drug_inventory di
         WHERE (${invAccess.sql})
-          AND di.remaining_quantity > 0
+          AND COALESCE(di.remaining_quantity, di.quantity) > 0
           AND ${med.drug_code ? 'di.drug_code = ?' : 'di.name = ?'}
           AND di.elder_id ${med.elder_id ? '= ?' : 'IS NULL'}
         ORDER BY di.expiry_date ASC, di.created_at ASC
@@ -862,14 +866,26 @@ async function autoConsume(req, res) {
         const consumed = Math.floor(dailyConsumption * daysElapsed);
         if (consumed <= 0) continue;
 
-        const newRemain = Math.max(0, inv.remaining_quantity - consumed);
-        const actualConsumed = inv.remaining_quantity - newRemain;
+        const currentRemain = Number(inv.current_remaining);
+        const newRemain = Math.max(0, currentRemain - consumed);
+        const actualConsumed = currentRemain - newRemain;
         if (actualConsumed <= 0) continue;
 
-        await getPool().query(
-          `UPDATE drug_inventory SET remaining_quantity = ?, last_auto_calc_date = NOW(), updated_at = NOW() WHERE id = ?`,
-          [newRemain, inv.id]
-        );
+        // 基准时间只前进「实际扣掉整数盒所对应的天数」，不足 1 盒的零头天数留到下次累计。
+        // 若直接置为 NOW()，每天不足 1 盒的消耗会被丢掉，长期药可能几十天才扣一次、倒计时看着像不动。
+        const daysActuallyConsumed = actualConsumed / dailyConsumption;
+        const nextCalc = new Date(calcStart.getTime() + daysActuallyConsumed * 24 * 60 * 60 * 1000);
+        if (new Date(nextCalc) > new Date(inv.last_auto_calc_date || inv.created_at)) {
+          await getPool().query(
+            `UPDATE drug_inventory SET remaining_quantity = ?, last_auto_calc_date = ?, updated_at = NOW() WHERE id = ?`,
+            [newRemain, nextCalc, inv.id]
+          );
+        } else {
+          await getPool().query(
+            `UPDATE drug_inventory SET remaining_quantity = ?, updated_at = NOW() WHERE id = ?`,
+            [newRemain, inv.id]
+          );
+        }
         totalConsumed += actualConsumed;
         updatedRecords++;
       }

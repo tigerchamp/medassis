@@ -179,6 +179,15 @@
 - **首页开药倒计时 `daysLeft = 余量 × 每单位天数（`calcRefillDays`）`，不要再拿「用药起始日至今」去减。**
   `remaining_quantity` 已是当前剩余（autoConsume 按实际消耗递减过），长期药起始日早、daysUsed 远大于库存天数，
   减了之后余量改多大都显示「剩余 0 天」——这是 2026-10-25 修的 bug，别再写回 `daysUsed` 减法。
+- **倒计时要能递减，前提是库存余量真的在减**：`PageHome.loadContent` 和 `PagePharmacy.loadContent`
+  都要调用 `Api.drugs.autoConsume()`（2026-11 ISSUE #18 补上首页这处）。少了首页这步，用户只在首页看倒计时时
+  余量永远不变 → 剩余天数恒定、`今天+天数` 的建议开药日天天往后涨。
+- **建议开药日 = `calcRefillDate(today, daysLeft)` = 今天 + 剩余天数（预计耗尽日）**，用本地日期构造，
+  不要用 `toISOString()`（UTC 会串日期）。库存正常递减时这个日期稳定指向同一天。
+- **`autoConsume` 要把 `remaining_quantity IS NULL` 的历史行纳入扣减**：用 `COALESCE(remaining_quantity, quantity)`，
+  否则老库存行（迁移遗留，余量为 NULL）永远进不了消耗计算，倒计时同样恒定。
+- **`autoConsume` 扣减后 `last_auto_calc_date` 只前进「实际扣掉整数盒对应的天数」**（`actualConsumed / dailyConsumption`），
+  不要直接置 NOW()。每日不足 1 盒的消耗若被丢弃，长期药会几十天才扣一次，倒计时看着像不动。
   别把处方表单的有效期加成必填——2026-10-21 修过一次（当时还会连带把保存按钮卡死，见 M0）。
 
 ---

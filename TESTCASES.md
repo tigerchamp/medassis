@@ -96,6 +96,12 @@
 | M6-02 | 新增药品入库后 | 倒计时天数随之增加，不再恒为 0 |
 | M6-03 | 无长期用药 | 回退到用药计划表 |
 | M6-04 | 多人共用同一药 | 各按自己名下余量计算 |
+| M6-05 | 建议开药日 = 今天 + 剩余天数 | 本地日期，不串 UTC 时区 |
+| M6-06 | 跨月加天数 | 1/31 + 1 天 = 2/1 |
+| M6-07 ★ | 库存正常递减（今天+10 vs 明天+9） | 建议开药日稳定指向同一天，不随日期往后涨（ISSUE #18） |
+| M6-08 | 剩余天数为 0/负数 | 建议开药日兜底为明天 |
+| M6-09 | 剩余天数非数字 | 兜底为明天 |
+| M6-10 ★ | 只在首页查看（没进药箱） | 首页也会触发 autoConsume，余量递减 → 天数递减 |
 ---
 
 ### M8 · 就诊记录自动关联（`js/app.js` `filterRecordCandidates` / `_findMatchingRecord`）
@@ -266,7 +272,7 @@
 | `backend/src/controllers/drugController.js` `saveChronicMeds`（长期用药保存） | M3.1 全部 + M5 全部 + M7-15 |
 | `js/pages.js` `PageElderDetail` / `PageChronicMeds`（成员档案里的长期用药入口） | M3.1 全部 + M7-15 |
 | `backend/src/controllers/drugController.js` `updateInventoryItem`（药品详情改有效期/余量） | M2.1 全部 + M7-11 |
-| `js/app.js` `calcRefillDays` / `js/pages.js` `PageHome`（开药倒计时剩余天数） | M2.2 全部 + M6 全部 |
+| `js/app.js` `calcRefillDays` / `calcRefillDate` / `js/pages.js` `PageHome`（开药倒计时剩余天数与建议日期） | M2.2 全部 + M6 全部 |
 | `js/app.js` `promptSelect` / `adoptSelects` / `_initSelectAdoption`（表单下拉自研 picker） | M7-16 |
 | `js/pages.js` `PageFamily`（家庭组点击切换 + 管理员手动添加成员） | M7-17 + M7-19 + M7-19C |
 | `backend/src/utils/familyAccess.js` / `elderController.js`（成员编辑与删除权限） | M1.2 全部 + M7-19 |
@@ -295,6 +301,7 @@
 | `backend/test/chronicScope.test.js` | M3.1-01~03（长期用药删除范围，无需 DB） | 否 |
 | `backend/test/remainingQty.test.js` | M2.1-01~06（余量校验纯函数，无需 DB） | 否 |
 | `backend/test/refillDays.test.js` | M2.2-01~06（倒计时剩余天数，直接 eval 前端纯函数，无需 jsdom） | 否 |
+| `backend/test/refillDate.test.js` | M6-05~09（建议开药日本地日期/跨月/递减稳定/兜底，直接 eval 前端纯函数） | 否 |
 | `backend/test/familyAccess.test.js` | M1.2-01~06（成员编辑/删除权限判定，使用内存 fakePool，无需 DB） | 否 |
 | `backend/test/deleteElder.test.js` | M1.2-07~10（删除=转注册成员+解绑，数据迁移，无需 DB） | 否 |
 | `backend/test/addElder.test.js` | M1.2-11~17（添加成员的服务端校验 + `amFamilyAdmin` 口径，无需 DB） | 否 |
