@@ -1485,6 +1485,19 @@ function calcRefillDays(qty, packDays) {
     return Math.max(0, Math.floor(q * p));
 }
 
+// 开药倒计时「建议开药日」= 今天 + 剩余天数，即当前库存的预计耗尽日。
+// 用本地日期构造 YYYY-MM-DD，不能用 toISOString()（那是 UTC，北京时间 00:00~08:00 会差一天）。
+// 库存正常递减时，daysLeft 每天 -1，这个日期会稳定指向同一天；只有天数不变它才会天天往后涨。
+function calcRefillDate(today, daysLeft) {
+    const d = new Date(today);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + Math.max(1, Number(daysLeft) || 0));
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
 // ========== 用药计划「结束日期」校验 ==========
 // 用户可能忘了及时点结束，所以结束日期要能往前补填，但：
 //   不能早于开始服药日期（那段时间确实在吃），也不能晚于今天（未来的还没发生）。
