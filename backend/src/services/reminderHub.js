@@ -8,7 +8,7 @@
 const { WebSocketServer } = require('ws');
 const jwt = require('jsonwebtoken');
 const { getPool } = require('../config/database');
-const { familyAccessFilter } = require('../utils/familyAccess');
+const { selfReminderFilter } = require('../utils/familyAccess');
 const { formatMedication } = require('../controllers/medicationController');
 const { buildDueReminders, normalizeLookahead } = require('./reminderService');
 const logger = require('../utils/logger');
@@ -61,7 +61,7 @@ function attachReminderWebSocket(server) {
 
     const push = async () => {
       if (ws.readyState !== ws.OPEN) return;
-      const access = familyAccessFilter(familyId, 'm.');
+      const access = selfReminderFilter(auth.userId, familyId, 'm.');
       const [rows] = await getPool().query(
         `SELECT m.* FROM medications m WHERE (${access.sql}) AND m.status = 'active' AND m.reminder = 1`,
         access.params

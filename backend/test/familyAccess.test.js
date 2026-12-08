@@ -94,3 +94,13 @@ test('M1.2-06 家庭角色按 user_families 判定，不能拿全局 users.role 
   assert.equal(await isFamilyMember(fakePool, 'u-outsider', FAM), false);
   assert.equal(await isFamilyMember(fakePool, 'u-member', FAM), true);
 });
+
+test('Issue #20: 用药提醒只取本人档案，家庭组其他人的用药不进通知', () => {
+  const { selfReminderFilter } = require('../src/utils/familyAccess.js');
+  const self = selfReminderFilter('u-member', FAM, 'm.');
+  assert.equal(self.params.length, 2);
+  assert.deepEqual(self.params, ['u-member', FAM]);
+  assert.match(self.sql, /e\.user_id = \?/, '按 elder.user_id 反查登录者');
+  assert.match(self.sql, /e\.user_id IS NULL AND e\.family_id = \?/, '手动添加成员按家庭归属');
+  assert.doesNotMatch(self.sql, /user_families/, '提醒不能按家庭组成员共享');
+});
