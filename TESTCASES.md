@@ -128,6 +128,14 @@
 | M9-05 | 0 / 非法值 / >4 | 向下兜底为 1 次；向上兜底为全部 |
 | M9-06 | 连续调用 | 返回副本，调用方改动不污染下一次 |
 
+### M12 · 用药提醒只发给本人（Issue #20）
+
+| ID | 场景 | 期望 |
+|---|---|---|
+| M12-01 ★ | 登录者 A 在家庭组里，成员 B 也有开启提醒的用药 | A 的手机通知（本地闹钟 / 轮询 / WebSocket）只含 A 自己的用药，不含 B 的 |
+| M12-02 | 手动添加的无账号成员（老人/小孩）有用药提醒 | 家庭组成员仍按 `family_id` 归属收到提醒（不按登录账号） |
+| M12-03 | `/api/reminders/due`、`/api/reminders/schedule`、WebSocket 三个入口 | 统一按 `elders.user_id = 当前用户` 过滤，不再走 `familyAccessFilter` 的家庭组共享范围 |
+
 ### M10 · 环境变量自检（`backend/src/config/env.js` → `checkEnv`）
 
 | 编号 | 输入 | 期望 |
@@ -276,7 +284,7 @@
 | `js/app.js` `promptSelect` / `adoptSelects` / `_initSelectAdoption`（表单下拉自研 picker） | M7-16 |
 | `js/pages.js` `PageFamily`（家庭组点击切换 + 管理员手动添加成员） | M7-17 + M7-19 + M7-19C |
 | `backend/src/utils/familyAccess.js` / `elderController.js`（成员编辑与删除权限） | M1.2 全部 + M7-19 |
-| `backend/src/services/reminderService.js` / `reminderScheduleService.js` / `reminderHub.js` / `routes/reminders.js` / `js/reminders.js` / `controllers/reminderProbeController.js`（用药提醒） | M12 全部（`test/reminders.test.js`、`test/reminderSchedule.test.js`、`test/reminderBridge.test.js`、`test/reminderHub.test.js`、`test/reminderEndpoint.test.js`、`test/reminderProbe.test.js`：探测上报鉴权 / 白名单 / 脱敏；`reminderBridge.test.js`：上报字段与开关） |
+| `backend/src/services/reminderService.js` / `reminderScheduleService.js` / `reminderHub.js` / `routes/reminders.js` / `js/reminders.js` / `controllers/reminderProbeController.js` / `utils/familyAccess.js`（用药提醒） | M12 全部 + M12-01~03（`test/reminders.test.js`、`test/reminderSchedule.test.js`、`test/reminderBridge.test.js`、`test/reminderHub.test.js`、`test/reminderEndpoint.test.js`、`test/reminderProbe.test.js`：探测上报鉴权 / 白名单 / 脱敏；`reminderBridge.test.js`：上报字段与开关；`test/familyAccess.test.js`） |
 
 
 | `js/app.js` `App.promptDate`（日期弹框，别的页面也会用） | M7-14 |

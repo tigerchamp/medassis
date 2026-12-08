@@ -462,4 +462,5 @@
 **关键约定**
 - WebSocket 路径 `/api/reminders/ws?token=<JWT>`，握手时鉴权；HTTP 轮询 `/api/reminders/due` 用 `Authorization: Bearer <JWT>`，与全站一致。
 - `lookaheadMinutes` 默认 15，最大 1440；只推 `reminder=true`、`status=active`、起止日期内的用药。
+- **提醒只发给当事人**（Issue #20）：不能复用 `familyAccessFilter` 的家庭组共享范围，否则登录者会收到家人的用药通知；统一走 `selfReminderFilter`，按 `elders.user_id = 当前用户` 命中本人档案，手动添加的无账号成员按 `elders.family_id` 归属。
 - 新增字段时确保 `buildDueReminders` 副作用最小：它必须保持纯函数，方便离线单测。

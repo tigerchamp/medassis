@@ -100,7 +100,7 @@ npm test
 
 - `GET /api/reminders/due?lookaheadMinutes=15`：JWT 鉴权，返回未来 15 分钟内应推送的提醒 `{ notifications: [{ id, title, body, url }, ...], serverTime }`。`id` 由「用药 ID + 日期 + 时间」组成，供浏览器兜底轮询按 id 去重。
 - `GET /api/reminders/schedule?days=7`：JWT 鉴权，返回未来 N 天（默认 7，最大 30）要排的本地通知 `{ notifications: [{ tag, title, body, triggerAt, time, date, medicationId }], serverTime }`。`triggerAt` 是毫秒级 UTC 时间戳，直接交给 `NativeBridge.scheduleNotification`。
-- 两者都按北京时间算，只取 `reminder=true`、`status=active`、在起止日期内的用药，并按当前家庭组隔离。
+- 两者都按北京时间算，只取 `reminder=true`、`status=active`、在起止日期内的用药，且**只取登录者本人的用药**（按 elder 档案的 `user_id` 归属，手动添加的家庭成员按 `family_id` 归属）。家庭组共享只用于页面查看家人资料，不会把别人的用药排进自己的手机通知。
 
 ### 方案一：本地闹钟排程（已实现，推荐）
 

@@ -4,7 +4,7 @@
 'use strict';
 
 const { getPool } = require('../config/database');
-const { familyAccessFilter } = require('../utils/familyAccess');
+const { selfReminderFilter } = require('../utils/familyAccess');
 const { formatMedication } = require('./medicationController');
 const { buildDueReminders, normalizeLookahead } = require('../services/reminderService');
 const logger = require('../utils/logger');
@@ -23,7 +23,7 @@ function takeDelivered(userId, validIds) {
 async function getDueReminders(req, res) {
   try {
     const familyId = req.familyId;
-    const access = familyAccessFilter(familyId, 'm.');
+    const access = selfReminderFilter(req.user.id, familyId, 'm.');
     const [rows] = await getPool().query(
       `SELECT m.* FROM medications m
        WHERE (${access.sql}) AND m.status = 'active' AND m.reminder = 1`,
