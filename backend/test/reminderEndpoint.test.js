@@ -96,3 +96,33 @@ test('本地闹钟排程接口按当前家庭用药返回未来服药点', async
   assert.ok(data.notifications.some(n => n.title === '用药提醒' && n.tag && n.triggerAt > Date.now()));
   fakePool.query = originalQuery;
 });
+
+test('Issue #20: 提醒只按登录用户本人取药，不再按家庭组共享范围', async () => {
+  fakePool._reset();
+  const token = jwt.sign({ userId: db.users[0].id, familyId: db.families[0].id }, process.env.JWT_SECRET);
+  const captured = [];
+  const originalQuery = fakePool.query;
+  fakePool.query = async (sql, params) => {
+    const text = String(sql);
+    if (text.includes('FROM medications m') && text.includes("m.reminder = 1")) {
+      captured.push({ sql: text, params });
+      return [[]];
+    }
+    return originalQuery(sql, params);
+  };
+  try {
+    for (const route of ['/api/reminders/due', '/api/reminders/schedule']) {
+      const res = await request(route, token);
+      assert.equal(res.status, 200);
+      await res.json();
+    }
+  } finally {
+    fakePool.query = originalQuery;
+  }
+  assert.equal(captured.length, 2, 'due / schedule 都应查用药');
+  for (const q of captured) {
+    assert.match(q.sql, /e\.user_id = \?/, '必须按登录用户筛选');
+    assert.doesNotMatch(q.sql, /user_families/, '不能按家庭组共享范围筛选');
+    assert.ok(q.params.includes(db.users[0].id), '参数里要带当前登录用户 ID');
+  }
+});
