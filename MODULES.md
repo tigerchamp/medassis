@@ -457,6 +457,7 @@
 - WebToApp 原生通道（APK 导出配置里的轮询/WebSocket 服务）在 App 后台也能工作；浏览器兜底轮询只在页面打开时生效，依赖「通知 polyfill」。
 - 本地闹钟排程（已实现）：登录后拉 `/api/reminders/schedule?days=7`，用 `NativeBridge.scheduleNotification` 把未来 7 天服药点排成 Android 本地通知；tag = `med-<用药ID>-<北京时间日期>-<HHmm>`，稳定且可覆盖旧闹钟。用药增删改 / 退出登录时按 tag 重排或 `cancelNotification` 取消。闹钟由系统 AlarmManager 持有，不依赖静态 token，按当前登录用户生成。需要在编辑器开启 NativeBridge + 「定时通知」能力（`notificationScheduled`，默认开）。
 - WebToApp 的 APK 导出配置是静态的（`app_config.json`），页面 JS 无法修改；登录 JWT 不能按用户填进去。原生静态通道只适合「一个 APK = 一个固定身份」，多用户场景请用本地闹钟排程或浏览器兜底轮询。
+- 客户端探测上报（`POST /api/reminders/probe` + `controllers/reminderProbeController.js`）：页面把原生桥有无、接口返回数量、闹钟接受数等布尔/计数 POST 回后端，由 logger 写入 `backend/logs/app-*.log`。服务端通道不依赖 WebView console 收集，适合排查「导出日志里没有 console 行」的场景；字段白名单过滤，token / 药品正文不会落盘。
 
 **关键约定**
 - WebSocket 路径 `/api/reminders/ws?token=<JWT>`，握手时鉴权；HTTP 轮询 `/api/reminders/due` 用 `Authorization: Bearer <JWT>`，与全站一致。

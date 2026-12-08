@@ -124,6 +124,20 @@ WebToApp 把「APK 导出 → 通知」里的 `pollUrl` / `wsUrl` / Headers 写�
 
 页面登录后会把对应的动态配置写到 `window.__wtaReminderConfig`，仅用于调试查看，原生服务不会读取。
 
+### 排查：原生闹钟到底排上没有
+
+页面在关键节点（原生桥探测、排程接口结果、闹钟提交数量、清空闹钟）会输出 `[FH-REMINDER-PROBE]` 探测报告。它同时写进 WebView console 和**服务端日志** `backend/logs/app-YYYY-MM-DD.log`，后者不依赖 WebView console 收集，导 `app_log.txt` 看不到时也能查。
+
+在服务端日志里搜 `FH-REMINDER-PROBE`，按 `event` 看：
+
+- `native_bridge_missing`：`nativeBridge=false`，原生桥没注入，本地闹钟从没排上 → 检查编辑器「原生桥」和「定时通知」。
+- `schedule_summary`：`total` / `future` / `past` 是接口返回的条数，`future=0` 表示按当前用户没有可排的用药。
+- `native_schedule_result`：`requested` 准备排几条、`accepted` 原生桥接受几条；`accepted=0` 就是桥没接住。
+- `schedule_http_error` / `schedule_request_error`：`status` 或 `error` 定位接口问题。
+- `schedule_cleared`：`cancelled` 是取消的闹钟数；登录过期或退出登录会触发。
+
+探测只报数量和布尔值，不含 JWT、药品名或正文。排查完在 WebView console 执行 `localStorage.setItem('fh_reminder_debug', 'off')` 即同时关掉 console 输出和服务端上报，无需重新打包。
+
 ### 排查用的调试日志（临时）
 
 `js/reminders.js` 会在 WebView console 打印 `[FH-REMINDER-DEBUG]` 开头的排程摘要，WebToApp 的日志导出会把 console 写进 `app_log.txt`。日志只含条数、tag 和是否在未来，不含 token 或药品内容。关注三类行：

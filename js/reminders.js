@@ -21,21 +21,40 @@ const ReminderBridge = {
     _seen: null,
     _nativeRetry: null,
     _nativeRetryCount: 0,
+    _lastProbe: null,
 
     /**
-     * 临时调试日志：把排程结果摘要打进 WebView console，WebToApp 的 PrintBridge 会
-     * 收集到导出的 app_log.txt。只打数量 / tag / 未来性，不打 token、标题和正文。
-     * 排查完在 WebView console 执行 localStorage.setItem('fh_reminder_debug', 'off') 即关闭，
-     * 无需重新打包。
+     * 排程探测：同时打进 WebView console 和上报服务端日志（backend/logs/app-*.log）。
+     * 服务端日志是已验证可靠的通道，不依赖 WebView console 收集；只报数量 / 布尔 / tag，
+     * 不打 token、标题和正文。排查完在 WebView console 执行
+     * localStorage.setItem('fh_reminder_debug', 'off') 即关闭，无需重新打包。
      */
     _debugEnabled() {
         try { return localStorage.getItem('fh_reminder_debug') !== 'off'; } catch (e) { return true; }
     },
 
-    _debugLog(msg, meta) {
+    _trace(event, meta) {
         if (!this._debugEnabled()) return;
         const payload = meta === undefined ? '' : ' ' + JSON.stringify(meta);
-        console.log('[FH-REMINDER-DEBUG] ' + msg + payload);
+        console.log('[FH-REMINDER-DEBUG] ' + event + payload);
+        const token = localStorage.getItem('fh_token');
+        if (!token) return;
+        // 同一事件 1 秒内只报一次，避免用药变更后连续重排刷屏
+        const now = Date.now();
+        if (this._lastProbe && this._lastProbe.event === event && now - this._lastProbe.at < 1000) return;
+        this._lastProbe = { event, at: now };
+        // 服务端只接受白名单字段：数量 / 布尔 / 短错误文本，tag 仅留在 console 里
+        const body = { event };
+        ['nativeBridge', 'cancelAvailable', 'retry', 'status', 'total', 'future', 'past', 'requested', 'accepted', 'cancelled', 'error'].forEach(key => {
+            if (meta && meta[key] !== undefined) body[key] = meta[key];
+        });
+        try {
+            fetch(`${(window.API_BASE || '').replace(/\/+$/, '')}/api/reminders/probe`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify(body),
+            }).catch(() => {});
+        } catch (e) { /* 上报失败不影响排程主流程 */ }
     },
 
     _getSeen() {
@@ -100,7 +119,7 @@ const ReminderBridge = {
         if (!token) return;
         const native = this._native();
         if (!native) {
-            this._debugLog('未检测到原生桥，跳过本地排程', { retry: this._nativeRetryCount });
+            this._trace('native_bridge_missing', { nativeBridge: false, retry: this._nativeRetryCount });
             // 原生桥可能比页面 JS 晚注入：App 启动时退避重试几次，Web 端自然放弃
             if (this._nativeRetryCount < 5 && typeof window !== 'undefined') {
                 this._nativeRetryCount++;
@@ -116,12 +135,12 @@ const ReminderBridge = {
                 headers: { 'Authorization': `Bearer ${token}` },
             });
             if (!res.ok) {
-                this._debugLog('排程接口返回非 200', { status: res.status });
+                this._trace('schedule_http_error', { status: res.status });
                 return;
             }
             data = await res.json();
         } catch (e) {
-            this._debugLog('排程接口请求失败', { error: String((e && e.message) || e) });
+            this._trace('schedule_request_error', { error: String((e && e.message) || e).slice(0, 120) });
             return;
         }
 
@@ -130,7 +149,8 @@ const ReminderBridge = {
         const futureItems = all.filter(n => n && n.tag && n.triggerAt > now);
         const pastItems = all.filter(n => n && n.tag && n.triggerAt <= now);
         const plan = futureItems;
-        this._debugLog('排程返回摘要', {
+        this._trace('schedule_summary', {
+            nativeBridge: true,
             total: all.length,
             future: futureItems.length,
             past: pastItems.length,
@@ -161,7 +181,7 @@ const ReminderBridge = {
             if (ok) kept.push({ tag: n.tag, triggerAt: n.triggerAt });
         });
         this._writeScheduleTags(kept);
-        this._debugLog('本地闹钟提交结果', { requested: plan.length, accepted: kept.length });
+        this._trace('native_schedule_result', { requested: plan.length, accepted: kept.length, cancelAvailable: typeof native.cancelNotification === 'function' });
     },
 
     /** 退出登录 / 切换用户时取消本机所有由本应用排的闹钟，避免把上一个用户的提醒留给下一个人 */
@@ -172,6 +192,9 @@ const ReminderBridge = {
             items.forEach(item => {
                 try { native.cancelNotification(item.tag); } catch (e) { /* ignore */ }
             });
+            this._trace('schedule_cleared', { cancelled: items.length, cancelAvailable: true });
+        } else {
+            this._trace('schedule_cleared', { cancelled: 0, cancelAvailable: false, nativeBridge: !!native });
         }
         this._writeScheduleTags([]);
     },
