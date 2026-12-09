@@ -189,7 +189,7 @@ async function initDatabase() {
         specification VARCHAR(100),
         manufacturer VARCHAR(100),
         quantity INT DEFAULT 1 COMMENT '入库数量',
-        remaining_quantity INT DEFAULT NULL COMMENT '剩余余量（NULL=未消耗）',
+        remaining_quantity DECIMAL(10,3) DEFAULT NULL COMMENT '剩余余量盒数，支持小数（NULL=未消耗）',
         quantity_unit VARCHAR(10) DEFAULT NULL COMMENT '数量单位（盒/瓶/袋等）',
         expiry_date DATE,
         status ENUM('valid', 'expiring_soon', 'expired') DEFAULT 'valid',
@@ -584,8 +584,14 @@ async function _ensureColumns(p) {
   // 检查drug_inventory表是否缺少remaining_quantity列（余量）
   const [diRemainCols] = await p.query(`SHOW COLUMNS FROM drug_inventory LIKE 'remaining_quantity'`);
   if (diRemainCols.length === 0) {
-    await p.query(`ALTER TABLE drug_inventory ADD COLUMN remaining_quantity INT DEFAULT NULL COMMENT '剩余余量（NULL=未消耗）' AFTER quantity`);
+    await p.query(`ALTER TABLE drug_inventory ADD COLUMN remaining_quantity DECIMAL(10,3) DEFAULT NULL COMMENT '剩余余量盒数，支持小数（NULL=未消耗）' AFTER quantity`);
     console.log('已补充 drug_inventory 表的 remaining_quantity 列');
+  }
+  // 余量从整数盒升级为小数盒（逐日扣减），老库需把 INT 拓宽为 DECIMAL(10,3)
+  const [remainType] = await p.query(`SHOW COLUMNS FROM drug_inventory LIKE 'remaining_quantity'`);
+  if (remainType.length > 0 && /^int\b/i.test(remainType[0].Type)) {
+    await p.query(`ALTER TABLE drug_inventory MODIFY COLUMN remaining_quantity DECIMAL(10,3) DEFAULT NULL COMMENT '剩余余量盒数，支持小数（NULL=未消耗）'`);
+    console.log('已将 remaining_quantity 升级为 DECIMAL(10,3)');
   }
   // 初始化：将现有记录的 remaining_quantity 设为 quantity（如果为 NULL）
   await p.query(`UPDATE drug_inventory SET remaining_quantity = quantity WHERE remaining_quantity IS NULL`);

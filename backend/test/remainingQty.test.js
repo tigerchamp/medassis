@@ -32,3 +32,13 @@ test('M2.1-06 total 缺失（null/undefined）→ 按 0 处理，任何正数都
   assert.notEqual(validateRemainingQuantity(1, null), '');
   assert.notEqual(validateRemainingQuantity(1, undefined), '');
 });
+
+test('★ M2.1-07 小数余量合法（逐日递减需要）', () => {
+  assert.equal(validateRemainingQuantity(0.95, 1), '');
+  assert.equal(validateRemainingQuantity(0.05, 2), '');
+});
+
+test('M2.1-08 Infinity/NaN 不算合法数字', () => {
+  assert.notEqual(validateRemainingQuantity(Infinity, 10), '');
+  assert.notEqual(validateRemainingQuantity(NaN, 10), '');
+});
