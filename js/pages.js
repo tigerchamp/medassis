@@ -345,7 +345,7 @@ const PageHome = {
                 const perDayPills = timesLen * doseEach;
 
                 const packDays = calcPackDays(unitCapacity, perDayPills);
-                // 余量是「当前还剩多少」，直接换算成还能撑多少天（见 calcRefillDays 注释，这就是这次修的 bug）
+                // 余量是「当前还剩多少盒」（已逐日递减），直接换算成还能撑多少天
                 const daysLeft = calcRefillDays(qty, packDays);
                 const totalDays = daysLeft; // 当前库存即全部可用天数（progress 未渲染，仅为结构一致）
 
@@ -3087,8 +3087,8 @@ const PageDrugDetail = {
             if (field === 'expiryDate') {
                 payload.expiryDate = value || null;
             } else if (field === 'remainingQuantity') {
-                const n = parseInt(value);
-                payload.remainingQuantity = isNaN(n) ? 0 : Math.max(0, n);
+                const n = parseFloat(value);
+                payload.remainingQuantity = Number.isFinite(n) ? Math.max(0, n) : 0;
             }
             await Api.drugs.updateInventoryItem(id, payload);
             App.toast('已更新');
@@ -3106,7 +3106,7 @@ const PageDrugDetail = {
             return `<div style="display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;font-size:0.9em;width:100%;box-sizing:border-box;">
                 <div style="display:flex;align-items:center;gap:6px;">
                     <span style="color:#64748b;white-space:nowrap;">余量</span>
-                    <input id="qty_${r.id}" type="number" min="0" value="${r.remainingQuantity}" style="width:56px;padding:4px 6px;border:1px solid #2b7a78;border-radius:4px;text-align:center;${bgStyle}">
+                    <input id="qty_${r.id}" type="number" min="0" step="0.001" value="${r.remainingQuantity}" style="width:56px;padding:4px 6px;border:1px solid #2b7a78;border-radius:4px;text-align:center;${bgStyle}">
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                     <span style="color:#64748b;white-space:nowrap;">有效期</span>
@@ -3121,7 +3121,7 @@ const PageDrugDetail = {
         return `<div style="display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font-size:0.9em;width:100%;box-sizing:border-box;">
             <div style="display:flex;align-items:center;gap:6px;">
                 <span style="color:#64748b;white-space:nowrap;">余量</span>
-                <span style="color:${textColor};font-weight:500;">${r.remainingQuantity != null ? r.remainingQuantity : r.quantity}</span><span style="color:#64748b;">${r.quantityUnit || '盒'}</span>
+                <span style="color:${textColor};font-weight:500;">${r.remainingQuantity != null ? cleanNumber(r.remainingQuantity) : cleanNumber(r.quantity)}</span><span style="color:#64748b;">${r.quantityUnit || '盒'}</span>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
                 <span style="color:#64748b;white-space:nowrap;">有效期</span>
@@ -3146,9 +3146,9 @@ const PageDrugDetail = {
         const qtyEl = document.getElementById(`qty_${id}`);
         const expEl = document.getElementById(`exp_${id}`);
         if (!qtyEl || !expEl) return;
-        const qty = parseInt(qtyEl.value);
+        const qty = parseFloat(qtyEl.value);
         const exp = expEl.value || null;
-        if (isNaN(qty) || qty < 0) { App.toast('请输入有效的余量'); return; }
+        if (!Number.isFinite(qty) || qty < 0) { App.toast('请输入有效的余量'); return; }
         // 余量不能大于这条入库记录的初始数量（后端也会再校验一次）
         const rec = this._records && this._records.find(x => String(x.id) === String(id));
         const maxQty = rec ? Number(rec.quantity || 0) : Infinity;

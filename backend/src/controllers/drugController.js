@@ -862,17 +862,20 @@ async function autoConsume(req, res) {
         const daysElapsed = Math.floor((todayStart - calcStart) / (24 * 60 * 60 * 1000));
         if (daysElapsed <= 0) continue;
 
-        // 5. 计算消耗量并扣减
-        const consumed = Math.floor(dailyConsumption * daysElapsed);
+        // 5. 计算消耗量并扣减。
+        // 余量支持小数盒（比如 1 盒 20 片、每天 1 片 = 每天 0.05 盒），
+        // 所以这里不能再 Math.floor：否则每天不足 1 盒的消耗被丢掉，
+        // 倒计时就会按「每盒天数」阶梯式跳变，而不是逐日递减。
+        const consumed = dailyConsumption * daysElapsed;
         if (consumed <= 0) continue;
 
         const currentRemain = Number(inv.current_remaining);
-        const newRemain = Math.max(0, currentRemain - consumed);
+        const newRemain = normalizeRemainingQuantity(Math.max(0, currentRemain - consumed));
         const actualConsumed = currentRemain - newRemain;
         if (actualConsumed <= 0) continue;
 
-        // 基准时间只前进「实际扣掉整数盒所对应的天数」，不足 1 盒的零头天数留到下次累计。
-        // 若直接置为 NOW()，每天不足 1 盒的消耗会被丢掉，长期药可能几十天才扣一次、倒计时看着像不动。
+        // 基准时间推进到本次实际扣减对应的那一天，剩余不足一天的部分留到下次累计。
+        // 用「实际扣掉的量 / 每天消耗量」而不是直接 NOW()，避免跨天重复扣减或漏扣。
         const daysActuallyConsumed = actualConsumed / dailyConsumption;
         const nextCalc = new Date(calcStart.getTime() + daysActuallyConsumed * 24 * 60 * 60 * 1000);
         if (new Date(nextCalc) > new Date(inv.last_auto_calc_date || inv.created_at)) {
@@ -913,17 +916,23 @@ module.exports = {
   _aggregateInventory,
   _syncMedicationPlans,
   validateRemainingQuantity,
+  normalizeRemainingQuantity,
   deleteChronicSql,
   deleteChronicParams,
 };
 
 // 更新单条入库记录（有效期/余量）
-// 余量校验：余量是「还剩下多少」，不能是负数，也不能比这条入库记录的初始数量（total）还多
+// 余量校验：余量是「还剩下多少盒」，允许小数盒（逐日消耗），不能为负、不能超过初始数量
 function validateRemainingQuantity(remaining, total) {
   const rem = Number(remaining);
-  if (isNaN(rem) || rem < 0) return '余量必须是非负整数';
+  if (!Number.isFinite(rem) || rem < 0) return '余量必须是非负数字';
   if (rem > Number(total || 0)) return '余量不能大于初始数量（' + Number(total || 0) + '）';
   return '';
+}
+
+// 余量落库口径：保留 3 位小数，避免 0.05 连扣出现 0.049999999999999996
+function normalizeRemainingQuantity(remaining) {
+  return Math.round(Number(remaining) * 1000) / 1000;
 }
 
 async function updateInventoryItem(req, res) {
@@ -965,7 +974,7 @@ async function updateInventoryItem(req, res) {
     }
     if (remainingQuantity !== undefined) {
       updates.push('remaining_quantity = ?');
-      params.push(remainingQuantity);
+      params.push(normalizeRemainingQuantity(remainingQuantity));
       // 手动修改余量时重置自动计算基准时间，避免下次自动消耗覆盖手动值
       updates.push('last_auto_calc_date = NOW()');
     }

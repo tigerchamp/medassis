@@ -44,6 +44,27 @@ test('M2.2-05 小数向下取整', () => {
   assert.equal(calc(1, 30.4), 30);
 });
 
+test('★ M2.2-07 逐日递减：1 盒 20 片每天 1 片，余量每天 -0.05 盒 → 天数每天 -1', () => {
+  // 1 盒 = 20 天，每天扣 1/20 盒 = 0.05；天数应从 20 逐日变成 19、18、17……
+  let qty = 1;
+  const perDay = 0.05;
+  const packDays = 20;
+  assert.equal(calc(qty, packDays), 20);
+  for (let day = 19; day >= 0; day--) {
+    qty = Math.round((qty - perDay) * 1000) / 1000; // 模拟后端 3 位小数落库
+    assert.equal(calc(qty, packDays), day, `第 ${20 - day} 天后应剩 ${day} 天，实际 ${calc(qty, packDays)}`);
+  }
+});
+
+test('★ M2.2-08 阶梯跳变回归：整数余量下每盒 20 天会一次掉 20 天（旧模型），小数余量不会', () => {
+  // 旧模型：余量只能是整数盒 → 1 盒变 0 盒时天数从 20 直接掉到 0
+  const oldDays = (qty) => Math.floor(qty) * 20;
+  assert.equal(oldDays(1), 20);
+  assert.equal(oldDays(0.95), 0); // 阶梯跳变（bug）
+  // 新模型：小数余量 → 19 天
+  assert.equal(calc(0.95, 20), 19);
+});
+
 test('M2.2-06 非数字输入兜底为 0', () => {
   assert.equal(calc('abc', 30), 0);
   assert.equal(calc(null, 30), 0);
