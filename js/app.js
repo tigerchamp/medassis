@@ -72,6 +72,15 @@ const ImageUploader = {
         this._render(containerId);
     },
 
+    // 是否存在未保存到后端的图片变更（新增或移除）
+    isDirty(containerId) {
+        const store = this._store[containerId];
+        if (!store) return false;
+        const originalIds = (store.previews || []).filter(p => p.fileId && p.url).map(p => p.fileId);
+        if (originalIds.length !== store.fileIds.length) return true;
+        return originalIds.some((fid, i) => fid !== store.fileIds[i]);
+    },
+
     getFileIds(containerId) {
         const store = this._store[containerId];
         return store ? store.fileIds : [];
