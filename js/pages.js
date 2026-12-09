@@ -594,6 +594,7 @@ function renderImageGallery(images) {
 const PageRecordDetail = {
     _editing: false,
     _rawRecord: null,
+    _detailImages: [],
 
     render() {
         this.loadContent();
@@ -631,6 +632,7 @@ const PageRecordDetail = {
             const res = await Api.records.get(id);
             const r = res.record;
             this._rawRecord = r;
+            this._detailImages = r.images || [];
             // 基于老人ID检查是否有修改权限
             const canModify = App._canModifyMember(r.elderId);
             // 更新标题：药方→处方，其他保留原类型名
@@ -740,6 +742,19 @@ const PageRecordDetail = {
         }
     },
 
+    // 病历/报告编辑时附加图片管理：保存时按 ImageUploader 当前文件列表全量替换关联
+    _startEditImages() {
+        ImageUploader.init('editRecordImages', this._detailImages || []);
+    },
+
+    // 图片被全部移除时全量替换语义会清空关联，先让用户确认
+    async _confirmClearImages() {
+        if (!ImageUploader.isDirty('editRecordImages')) return true;
+        const ids = ImageUploader.getFileIds('editRecordImages');
+        if (ids.length > 0) return true;
+        return App.confirm('已移除全部图片，保存后这些图片将不再关联到此记录。确认继续？');
+    },
+
     _startEdit() {
         const r = this._rawRecord;
         if (!r || r.type === '药方') return;
@@ -783,12 +798,14 @@ const PageRecordDetail = {
             </div>
             ${typeFields}
             <div class="form-group"><label>医生</label><input id="${doctorId}" value="${escAttr(r.doctor)}" placeholder="主治医生"></div>
+            <div class="form-group"><label>图片</label><div id="editRecordImages"></div></div>
             <div style="display:flex;gap:12px;margin-top:16px;">
                 <button class="btn-secondary" onclick="App.closeModal()" style="flex:1;padding:10px;border-radius:24px;">取消</button>
                 <button class="btn-primary" onclick="PageRecordDetail._doEdit()" style="flex:1;padding:10px;border-radius:24px;">保存</button>
             </div>
         </div>`);
 
+        this._startEditImages();
         // 如果有医院/科室值，尝试匹配列表中的已有项
         if (r.hospital) setTimeout(() => HospitalSuggest.matchAndFill(document.getElementById(hospId), r.hospital), 100);
         if (r.department) setTimeout(() => DeptSuggest.matchAndFill(document.getElementById(deptId), r.department), 100);
@@ -832,7 +849,11 @@ const PageRecordDetail = {
         }
 
         try {
+            if (!await this._confirmClearImages()) return;
             App.toast('保存中...');
+            // 与添加页一致：未上传图片时不传 fileIds，避免误清空已有图片
+            const fileIds = ImageUploader.getFileIds('editRecordImages');
+            if (fileIds.length > 0) data.fileIds = fileIds;
             await Api.records.update(r.id, data);
             App.closeModal();
             App.toast('修改成功');
