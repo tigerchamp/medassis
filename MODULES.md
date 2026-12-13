@@ -179,6 +179,15 @@
 - **首页开药倒计时 `daysLeft = 余量 × 每单位天数（`calcRefillDays`）`，不要再拿「用药起始日至今」去减。**
   `remaining_quantity` 已是当前剩余（autoConsume 按实际消耗递减过），长期药起始日早、daysUsed 远大于库存天数，
   减了之后余量改多大都显示「剩余 0 天」——这是 2026-10-25 修的 bug，别再写回 `daysUsed` 减法。
+- **倒计时要能递减，前提是库存余量真的在减**：`PageHome.loadContent` 和 `PagePharmacy.loadContent`
+  都要调用 `Api.drugs.autoConsume()`（2026-11 ISSUE #18 补上首页这处）。少了首页这步，用户只在首页看倒计时时
+  余量永远不变 → 剩余天数恒定、`今天+天数` 的建议开药日天天往后涨。
+- **建议开药日 = `calcRefillDate(today, daysLeft)` = 今天 + 剩余天数（预计耗尽日）**，用本地日期构造，
+  不要用 `toISOString()`（UTC 会串日期）。库存正常递减时这个日期稳定指向同一天。
+- **`autoConsume` 要把 `remaining_quantity IS NULL` 的历史行纳入扣减**：用 `COALESCE(remaining_quantity, quantity)`，
+  否则老库存行（迁移遗留，余量为 NULL）永远进不了消耗计算，倒计时同样恒定。
+- **`autoConsume` 扣减后 `last_auto_calc_date` 只前进「实际扣掉整数盒对应的天数」**（`actualConsumed / dailyConsumption`），
+  不要直接置 NOW()。每日不足 1 盒的消耗若被丢弃，长期药会几十天才扣一次，倒计时看着像不动。
   别把处方表单的有效期加成必填——2026-10-21 修过一次（当时还会连带把保存按钮卡死，见 M0）。
 
 ---
@@ -437,7 +446,7 @@
 
 ---
 
-## M12 · 安卓系统用药提醒（`services/reminderService.js` / `reminderHub.js` / `routes/reminders.js` / `js/reminders.js`）
+## M12 · 安卓系统用药提醒（`services/reminderService.js` / `services/reminderScheduleService.js` / `reminderHub.js` / `routes/reminders.js` / `js/reminders.js`）
 
 **职责**：把用药计划翻译成 WebToApp 通知服务可直接消费的数据 `{id,title,body,url}`，由 WebToApp 的前台服务弹系统通知。
 
@@ -446,9 +455,12 @@
 - 提醒 id = `med-<用药ID>-<日期>-<HHmm>`，稳定且只含安全字符；前端 `localStorage` 与后端内存按 id 去重，重复拉取不会重复弹。
 - 后端「已推送」只存最近一个窗口在内存里：重启后同一时刻最多补发一次，客户端去重兜住。不建表、不改用药表结构。
 - WebToApp 原生通道（APK 导出配置里的轮询/WebSocket 服务）在 App 后台也能工作；浏览器兜底轮询只在页面打开时生效，依赖「通知 polyfill」。
-- WebToApp 的 APK 导出配置是静态的（`app_config.json`），页面 JS 无法修改；登录 JWT 不能按用户填进去。原生静态通道只适合「一个 APK = 一个固定身份」，多用户场景请用浏览器兜底轮询或 `NativeBridge.scheduleNotification` 本地排程（登录后按当前用户排，退出时按 tag 取消）。
+- 本地闹钟排程（已实现）：登录后拉 `/api/reminders/schedule?days=7`，用 `NativeBridge.scheduleNotification` 把未来 7 天服药点排成 Android 本地通知；tag = `med-<用药ID>-<北京时间日期>-<HHmm>`，稳定且可覆盖旧闹钟。用药增删改 / 退出登录时按 tag 重排或 `cancelNotification` 取消。闹钟由系统 AlarmManager 持有，不依赖静态 token，按当前登录用户生成。需要在编辑器开启 NativeBridge + 「定时通知」能力（`notificationScheduled`，默认开）。
+- WebToApp 的 APK 导出配置是静态的（`app_config.json`），页面 JS 无法修改；登录 JWT 不能按用户填进去。轮询服务不带设备标识，WebSocket 服务带 `X-Device-Id`（设备 ID，不是用户 ID），默认不认识本项目用户体系。原生静态通道只适合「一个 APK = 一个固定身份」，多用户场景请用本地闹钟排程或浏览器兜底轮询；若要用静态通道，Header / `?token=` 填的必须是打包时固定的推送凭证，不是登录 JWT。静态通道 + 设备绑定（按 `X-Device-Id` 关联最后登录用户）留作后续改造。
+- 客户端探测上报（`POST /api/reminders/probe` + `controllers/reminderProbeController.js`）：页面把原生桥有无、接口返回数量、闹钟接受数等布尔/计数 POST 回后端，由 logger 写入 `backend/logs/app-*.log`。服务端通道不依赖 WebView console 收集，适合排查「导出日志里没有 console 行」的场景；字段白名单过滤，token / 药品正文不会落盘。
 
 **关键约定**
 - WebSocket 路径 `/api/reminders/ws?token=<JWT>`，握手时鉴权；HTTP 轮询 `/api/reminders/due` 用 `Authorization: Bearer <JWT>`，与全站一致。
 - `lookaheadMinutes` 默认 15，最大 1440；只推 `reminder=true`、`status=active`、起止日期内的用药。
+- **提醒只发给当事人**（Issue #20）：不能复用 `familyAccessFilter` 的家庭组共享范围，否则登录者会收到家人的用药通知；统一走 `selfReminderFilter`，按 `elders.user_id = 当前用户` 命中本人档案，手动添加的无账号成员按 `elders.family_id` 归属。
 - 新增字段时确保 `buildDueReminders` 副作用最小：它必须保持纯函数，方便离线单测。

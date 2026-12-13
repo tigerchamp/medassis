@@ -96,6 +96,12 @@
 | M6-02 | 新增药品入库后 | 倒计时天数随之增加，不再恒为 0 |
 | M6-03 | 无长期用药 | 回退到用药计划表 |
 | M6-04 | 多人共用同一药 | 各按自己名下余量计算 |
+| M6-05 | 建议开药日 = 今天 + 剩余天数 | 本地日期，不串 UTC 时区 |
+| M6-06 | 跨月加天数 | 1/31 + 1 天 = 2/1 |
+| M6-07 ★ | 库存正常递减（今天+10 vs 明天+9） | 建议开药日稳定指向同一天，不随日期往后涨（ISSUE #18） |
+| M6-08 | 剩余天数为 0/负数 | 建议开药日兜底为明天 |
+| M6-09 | 剩余天数非数字 | 兜底为明天 |
+| M6-10 ★ | 只在首页查看（没进药箱） | 首页也会触发 autoConsume，余量递减 → 天数递减 |
 ---
 
 ### M8 · 就诊记录自动关联（`js/app.js` `filterRecordCandidates` / `_findMatchingRecord`）
@@ -121,6 +127,14 @@
 | M9-04 | 4 次 | 早 / 中 / 晚 / 睡前 |
 | M9-05 | 0 / 非法值 / >4 | 向下兜底为 1 次；向上兜底为全部 |
 | M9-06 | 连续调用 | 返回副本，调用方改动不污染下一次 |
+
+### M12 · 用药提醒只发给本人（Issue #20）
+
+| ID | 场景 | 期望 |
+|---|---|---|
+| M12-01 ★ | 登录者 A 在家庭组里，成员 B 也有开启提醒的用药 | A 的手机通知（本地闹钟 / 轮询 / WebSocket）只含 A 自己的用药，不含 B 的 |
+| M12-02 | 手动添加的无账号成员（老人/小孩）有用药提醒 | 家庭组成员仍按 `family_id` 归属收到提醒（不按登录账号） |
+| M12-03 | `/api/reminders/due`、`/api/reminders/schedule`、WebSocket 三个入口 | 统一按 `elders.user_id = 当前用户` 过滤，不再走 `familyAccessFilter` 的家庭组共享范围 |
 
 ### M10 · 环境变量自检（`backend/src/config/env.js` → `checkEnv`）
 
@@ -266,11 +280,11 @@
 | `backend/src/controllers/drugController.js` `saveChronicMeds`（长期用药保存） | M3.1 全部 + M5 全部 + M7-15 |
 | `js/pages.js` `PageElderDetail` / `PageChronicMeds`（成员档案里的长期用药入口） | M3.1 全部 + M7-15 |
 | `backend/src/controllers/drugController.js` `updateInventoryItem`（药品详情改有效期/余量） | M2.1 全部 + M7-11 |
-| `js/app.js` `calcRefillDays` / `js/pages.js` `PageHome`（开药倒计时剩余天数） | M2.2 全部 + M6 全部 |
+| `js/app.js` `calcRefillDays` / `calcRefillDate` / `js/pages.js` `PageHome`（开药倒计时剩余天数与建议日期） | M2.2 全部 + M6 全部 |
 | `js/app.js` `promptSelect` / `adoptSelects` / `_initSelectAdoption`（表单下拉自研 picker） | M7-16 |
 | `js/pages.js` `PageFamily`（家庭组点击切换 + 管理员手动添加成员） | M7-17 + M7-19 + M7-19C |
 | `backend/src/utils/familyAccess.js` / `elderController.js`（成员编辑与删除权限） | M1.2 全部 + M7-19 |
-| `backend/src/services/reminderService.js` / `reminderHub.js` / `routes/reminders.js` / `js/reminders.js`（用药提醒） | M12 全部（`test/reminders.test.js`、`test/reminderHub.test.js`、`test/reminderEndpoint.test.js`） |
+| `backend/src/services/reminderService.js` / `reminderScheduleService.js` / `reminderHub.js` / `routes/reminders.js` / `js/reminders.js` / `controllers/reminderProbeController.js` / `utils/familyAccess.js`（用药提醒） | M12 全部 + M12-01~03（`test/reminders.test.js`、`test/reminderSchedule.test.js`、`test/reminderBridge.test.js`、`test/reminderHub.test.js`、`test/reminderEndpoint.test.js`、`test/reminderProbe.test.js`：探测上报鉴权 / 白名单 / 脱敏；`reminderBridge.test.js`：上报字段与开关；`test/familyAccess.test.js`） |
 
 
 | `js/app.js` `App.promptDate`（日期弹框，别的页面也会用） | M7-14 |
@@ -295,6 +309,7 @@
 | `backend/test/chronicScope.test.js` | M3.1-01~03（长期用药删除范围，无需 DB） | 否 |
 | `backend/test/remainingQty.test.js` | M2.1-01~06（余量校验纯函数，无需 DB） | 否 |
 | `backend/test/refillDays.test.js` | M2.2-01~06（倒计时剩余天数，直接 eval 前端纯函数，无需 jsdom） | 否 |
+| `backend/test/refillDate.test.js` | M6-05~09（建议开药日本地日期/跨月/递减稳定/兜底，直接 eval 前端纯函数） | 否 |
 | `backend/test/familyAccess.test.js` | M1.2-01~06（成员编辑/删除权限判定，使用内存 fakePool，无需 DB） | 否 |
 | `backend/test/deleteElder.test.js` | M1.2-07~10（删除=转注册成员+解绑，数据迁移，无需 DB） | 否 |
 | `backend/test/addElder.test.js` | M1.2-11~17（添加成员的服务端校验 + `amFamilyAdmin` 口径，无需 DB） | 否 |

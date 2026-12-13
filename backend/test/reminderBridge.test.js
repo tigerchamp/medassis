@@ -1,0 +1,171 @@
+// js/reminders.js 的本地闹钟桥接：用最小 DOM/WebView 桩验证排程、覆盖与取消。
+// 前端脚本没有模块系统，这里用 vm 在隔离上下文里加载，避免依赖浏览器环境。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetch } = {}) {
+  const store = new Map([['fh_token', 'test-token']]);
+  const cancellations = [];
+  const logs = [];
+  const probes = [];
+  const testConsole = Object.create(console);
+  testConsole.log = (...args) => logs.push(args.map(String).join(' '));
+  const native = withNative ? {
+    scheduleNotification(payload) { scheduled.push(JSON.parse(payload)); return true; },
+    cancelNotification(tag) { cancellations.push(tag); return true; },
+  } : undefined;
+  const sandbox = {
+    window: { NativeBridge: native, API_BASE: '' },
+    localStorage: {
+      getItem: k => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: k => store.delete(k),
+    },
+    fetch: async (url, options) => {
+      if (String(url).includes('/probe')) { probes.push({ url, options, body: JSON.parse(options.body) }); return { ok: true }; }
+      if (scheduleFetch) return scheduleFetch(url, options);
+      return { ok: true, json: async () => ({ notifications: plan }) };
+    },
+    setInterval: () => 1,
+    clearInterval: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    console: testConsole,
+  };
+  sandbox.window.window = sandbox.window;
+  vm.createContext(sandbox);
+  const code = fs.readFileSync(path.resolve(__dirname, '../../js/reminders.js'), 'utf8');
+  vm.runInContext(code, sandbox, { filename: 'reminders.js' });
+  return { bridge: sandbox.window.ReminderBridge, scheduled, cancellations, store, logs, probes };
+}
+
+const future = Date.now() + 3600 * 1000;
+
+test('无原生桥时不排程，浏览器兜底照常启动', async () => {
+  const { bridge, scheduled } = loadBridge({ withNative: false });
+  await bridge.refreshSchedule();
+  assert.equal(scheduled.length, 0);
+});
+
+test('登录时排未来闹钟，重复排程覆盖同一 tag 且不重复取消', async () => {
+  const plan = [
+    { tag: 'med-1-2026-11-25-08_15', title: '用药提醒', body: '维生素D', triggerAt: future },
+  ];
+  const first = loadBridge({ plan });
+  await first.bridge.refreshSchedule();
+  assert.equal(first.scheduled.length, 1);
+  assert.equal(first.scheduled[0].triggerAt, future);
+
+  const second = loadBridge({ plan, scheduled: first.scheduled });
+  // 把缓存写成上次排程结果，模拟第二次打开 App
+  second.store.set('fh_reminder_schedule', JSON.stringify(first.scheduled.map(n => ({ tag: n.tag, triggerAt: n.triggerAt }))));
+  await second.bridge.refreshSchedule();
+  assert.equal(second.cancellations.length, 0, '仍需要的闹钟不应被取消');
+});
+
+test('用药删除后取消旧闹钟；已触发的通知不被误关', async () => {
+  const oldTag = 'med-9-2026-11-25-08_15';
+  const { bridge, cancellations, store } = loadBridge({ plan: [] });
+  store.set('fh_reminder_schedule', JSON.stringify([
+    { tag: oldTag, triggerAt: future },                 // 仍排着但计划已无 → 取消
+    { tag: 'med-8-2026-11-25-07_00', triggerAt: Date.now() - 1000 }, // 已触发 → 不动
+  ]));
+  await bridge.refreshSchedule();
+  assert.deepEqual(cancellations, [oldTag]);
+});
+
+test('退出登录取消所有已排闹钟并清空缓存', () => {
+  const { bridge, cancellations, store } = loadBridge({});
+  store.set('fh_reminder_schedule', JSON.stringify([{ tag: 'med-1-x', triggerAt: future }]));
+  bridge.clearSchedule();
+  assert.deepEqual(cancellations, ['med-1-x']);
+  assert.equal(store.get('fh_reminder_schedule'), '[]');
+});
+
+
+test('排程调试日志输出摘要，不打 token 或药品标题正文', async () => {
+  const plan = [
+    { tag: 'med-1-future', title: '用药提醒', body: '机密药品名 1片', triggerAt: future },
+    { tag: 'med-2-past', title: '用药提醒', body: '过时药', triggerAt: Date.now() - 1000 },
+  ];
+  const { bridge, logs, store } = loadBridge({ plan });
+  store.set('fh_token', 'super-secret-jwt-token');
+  await bridge.refreshSchedule();
+
+  const summary = logs.find(line => line.includes('[FH-REMINDER-DEBUG] schedule_summary'));
+  assert.ok(summary, '应输出排程摘要日志');
+  assert.match(summary, /"total":2/);
+  assert.match(summary, /"future":1/);
+  assert.match(summary, /"past":1/);
+  assert.match(summary, /med-1-future/);
+  assert.doesNotMatch(summary, /super-secret-jwt-token/);
+  assert.doesNotMatch(summary, /机密药品名/);
+
+  const result = logs.find(line => line.includes('[FH-REMINDER-DEBUG] native_schedule_result'));
+  assert.match(result, /"requested":1/);
+  assert.match(result, /"accepted":1/);
+});
+
+test('fh_reminder_debug=off 时不输出调试日志', async () => {
+  const { bridge, logs, store } = loadBridge({ plan: [] });
+  store.set('fh_reminder_debug', 'off');
+  await bridge.refreshSchedule();
+  assert.equal(logs.some(line => line.includes('[FH-REMINDER-DEBUG]')), false);
+});
+
+
+test('探测结果上报服务端，只含白名单字段且不打 token / 药品正文', async () => {
+  const plan = [
+    { tag: 'med-1-future', title: '用药提醒', body: '机密药品名 1片', triggerAt: future },
+  ];
+  const { bridge, probes } = loadBridge({ plan });
+  await bridge.refreshSchedule();
+
+  const summary = probes.find(p => p.body.event === 'schedule_summary');
+  assert.ok(summary, '应上报排程摘要');
+  assert.match(summary.url, /\/api\/reminders\/probe$/);
+  assert.equal(summary.options.method, 'POST');
+  assert.equal(summary.body.total, 1);
+  assert.equal(summary.body.future, 1);
+  assert.equal(summary.body.nativeBridge, true);
+  assert.equal(summary.body.tags, undefined, 'tag 只留在 console，不上报服务端');
+  assert.equal(summary.body.firstTriggerAt, undefined);
+  assert.equal(JSON.stringify(summary.body).includes('test-token'), false, 'token 不进 body');
+
+  const result = probes.find(p => p.body.event === 'native_schedule_result');
+  assert.ok(result);
+  assert.equal(result.body.requested, 1);
+  assert.equal(result.body.accepted, 1);
+  assert.equal(result.body.cancelAvailable, true);
+  assert.equal(JSON.stringify(result).includes('机密药品名'), false);
+});
+
+test('fh_reminder_debug=off 时不输出 console，也不上报服务端', async () => {
+  const { bridge, logs, probes } = loadBridge({ plan: [] });
+  bridge._debugEnabled = () => false;
+  await bridge.refreshSchedule();
+  assert.equal(logs.some(line => line.includes('[FH-REMINDER-DEBUG]')), false);
+  assert.equal(probes.length, 0);
+});
+
+test('无原生桥时上报 nativeBridge=false，桥晚注入重试有次数', async () => {
+  const { bridge, probes } = loadBridge({ withNative: false });
+  await bridge.refreshSchedule();
+  const event = probes.find(p => p.body.event === 'native_bridge_missing');
+  assert.ok(event);
+  assert.equal(event.body.nativeBridge, false);
+  assert.equal(event.body.retry, 0);
+});
+
+test('退出登录上报 schedule_cleared 及取消条数', () => {
+  const { bridge, probes, store } = loadBridge({});
+  store.set('fh_reminder_schedule', JSON.stringify([{ tag: 'med-1-x', triggerAt: future }]));
+  bridge.clearSchedule();
+  const event = probes.find(p => p.body.event === 'schedule_cleared');
+  assert.ok(event);
+  assert.equal(event.body.cancelled, 1);
+  assert.equal(event.body.cancelAvailable, true);
+});

@@ -72,6 +72,15 @@ const ImageUploader = {
         this._render(containerId);
     },
 
+    // 是否存在未保存到后端的图片变更（新增或移除）
+    isDirty(containerId) {
+        const store = this._store[containerId];
+        if (!store) return false;
+        const originalIds = (store.previews || []).filter(p => p.fileId && p.url).map(p => p.fileId);
+        if (originalIds.length !== store.fileIds.length) return true;
+        return originalIds.some((fid, i) => fid !== store.fileIds[i]);
+    },
+
     getFileIds(containerId) {
         const store = this._store[containerId];
         return store ? store.fileIds : [];
@@ -308,8 +317,9 @@ const DrugSuggest = {
     _autoFillMap: null,
     _lockedIds: [], // 已废弃：改用 inputEl._dsLockedIds 每个输入框独立管理
 
-    onInput(inputEl, hiddenCodeId, autoFillMap) {
+    onInput(inputEl, hiddenCodeId, autoFillMap, onCategoryChange) {
         this._currentInput = inputEl;
+        if (inputEl) inputEl._dsCategoryCb = onCategoryChange || null;
         this._autoFillMap = autoFillMap || null;
         this._setHint(inputEl, '');
         this._markMatched(inputEl, false);
@@ -336,7 +346,10 @@ const DrugSuggest = {
         const q = inputEl.value.trim();
         this._hide();
         if (!q) return;
-        this._timer = setTimeout(() => this._search(inputEl, q), 220);
+        this._timer = setTimeout(() => {
+            this._search(inputEl, q);
+            if (inputEl && inputEl._dsCategoryCb) inputEl._dsCategoryCb();
+        }, 220);
     },
 
     // 点击药品名称输入框时，若已有内容则直接显示匹配下拉（不清除已选 code、不解锁字段）
@@ -399,6 +412,10 @@ const DrugSuggest = {
         if (inputEl) inputEl.value = drug.name;
         this._setHiddenCode(inputEl, drug.code);
         this._applyAutoFill(inputEl, drug);
+        if (drug.category && inputEl && inputEl._dsCategoryCb) {
+            const catEl = document.getElementById('drugCategory');
+            if (catEl && !catEl._userPicked) catEl.value = drug.category;
+        }
         this._markMatched(inputEl, true);
         this._setHint(inputEl, '');
         this._hide();
@@ -1466,15 +1483,30 @@ const RecordSuggest = {
 };
 
 // ========== 开药倒计时「剩余天数」计算 ==========
-// 给定「当前余量 qty」（盒/单位）与「每单位能撑多少天 packDays」，返回还能撑多少天。
-// 注意：qty 是**当前剩余库存**（autoConsume 已按实际消耗递减过，用户手动改余量也写的是当前剩多少），
+// 给定「当前余量 qty」（盒/单位，可为小数）与「每盒能撑多少天 packDays」，返回还能撑多少天。
+// 注意：qty 是**当前剩余库存**（autoConsume 已按实际消耗逐日递减，用户手动改余量也写的是当前剩多少），
 // 所以剩余天数就是 qty × packDays，**不要再拿「用药起始日至今」去减**——
-// 否则长期药起始日早、daysUsed 远大于库存天数，用户把余量改成 5 也永远显示「剩余 0 天」（这次的 bug）。
+// 否则长期药起始日早、daysUsed 远大于库存天数，用户把余量改成 5 也永远显示「剩余 0 天」。
+// 余量已支持小数（每天扣掉几片对应的一小部分盒），所以这里能逐日 -1；
+// 加 1e-6 消除 0.95*20=18.999... 这类浮点误差，避免偶尔少算一天。
 function calcRefillDays(qty, packDays) {
     const q = Number(qty) || 0;
     const p = Number(packDays) || 0;
     if (q <= 0) return 0;
-    return Math.max(0, Math.floor(q * p));
+    return Math.max(0, Math.floor(q * p + 1e-6));
+}
+
+// 开药倒计时「建议开药日」= 今天 + 剩余天数，即当前库存的预计耗尽日。
+// 用本地日期构造 YYYY-MM-DD，不能用 toISOString()（那是 UTC，北京时间 00:00~08:00 会差一天）。
+// 库存正常递减时，daysLeft 每天 -1，这个日期会稳定指向同一天；只有天数不变它才会天天往后涨。
+function calcRefillDate(today, daysLeft) {
+    const d = new Date(today);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + Math.max(1, Number(daysLeft) || 0));
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
 }
 
 // ========== 用药计划「结束日期」校验 ==========
@@ -2376,10 +2408,11 @@ const App = {
         }, { passive: true });
         document.addEventListener('touchmove', (e) => {
             const y = (e.touches && e.touches[0] && e.touches[0].clientY) || 0;
-            if (y <= startY) return;               // 向上滑，正常滚动，不拦
-            // 找到手指所在的滚动容器（自研下拉列表、弹框、主内容区），让它们内部能正常滚
+            if (y - startY < 4) return;            // 只有明显向下拉才可能是下拉刷新，向上/轻微抖动都放行
+            // 找到手指所在的滚动容器（识别原文、自研下拉列表、弹框、主内容区），让它们内部能正常滚
             const scroller = (e.target && e.target.closest)
-                ? (e.target.closest('.dialog-select-list')
+                ? (e.target.closest('#ocrTextOverlay textarea')
+                   || e.target.closest('.dialog-select-list')
                    || e.target.closest('.dialog-box')
                    || e.target.closest('.modal-content')
                    || e.target.closest('#dialogOverlay')
@@ -2495,11 +2528,14 @@ const App = {
                     <textarea readonly style="flex:1;width:100%;border:none;padding:16px;font-size:14px;line-height:1.7;white-space:pre-wrap;resize:none;outline:none;font-family:inherit;color:#333;" onclick="event.stopPropagation()">${this._escAttr(text)}</textarea>
                 </div>
             </div>`;
+        // 浮层打开时同步锁定整页下拉刷新，但允许 textarea 内部正常滚动
+        this._syncPtrLock();
     },
 
     closeOcrTextFullscreen() {
         const overlay = document.getElementById('ocrTextOverlay');
         if (overlay) overlay.innerHTML = '';
+        this._syncPtrLock();
     },
 
     async copyOcrText() {
@@ -3526,6 +3562,7 @@ const App = {
         this.state.currentMemberId = null;
         this.state.pageHistory = [];
         ReminderBridge.stop();
+        ReminderBridge.clearSchedule();
         window.__wtaReminderConfig = null;
         this.switchPage('login');
     },
@@ -3640,6 +3677,7 @@ const App = {
                 fileIds: fileIds.length > 0 ? fileIds : undefined,
             });
             FormDraft.clearHere(document.getElementById('medName'));
+            ReminderBridge.refreshSchedule();
             this.toast('添加成功');
             this.goBack();
         } catch (err) { this.toast(err.message); }
@@ -3871,6 +3909,7 @@ const App = {
                 quantity: parseInt(document.getElementById('drugQty').value) || 1,
                 quantityUnit: document.getElementById('drugQtyUnit')?.value || undefined,
                 expiryDate: document.getElementById('drugExp').value,
+                category: (document.getElementById('drugCategory') || {}).value || undefined,
                 note: document.getElementById('drugNote').value,
                 fileIds: fileIds.length > 0 ? fileIds : undefined,
             });

@@ -76,6 +76,8 @@ function formatMedUsage(m) {
     return parts.join(' ') || '';
 }
 
+const DRUG_CATEGORIES = ['感冒呼吸道', '心脑血管', '降压药', '降糖药', '抗菌消炎', '抗过敏药', '肠胃用药', '风湿骨痛', '镇静助眠', '其他'];
+
 // 根据药品名称（剂型关键字）选择合适的 FontAwesome 图标
 function getDrugIcon(name) {
     const n = String(name || '');
@@ -233,6 +235,13 @@ const PageHome = {
 
     async loadContent(memberId) {
         try {
+            // 先按用药计划自动扣减库存余量，倒计时才有「递减」的数据基础。
+            // 之前只有药箱页触发，用户若只在首页看倒计时，余量永远不变 → 剩余天数恒定、建议日期天天往后涨。
+            try {
+                await Api.drugs.autoConsume();
+            } catch (e) {
+                console.warn('自动消耗计算失败（不影响加载）:', e);
+            }
             // 并行拉取：用药计划表 + 长期用药设置 + 药箱（用于长期用药提醒）
             const [medsRes, chronicRes, drugsRes] = await Promise.all([
                 Api.medications.getAll(memberId, true),
@@ -336,7 +345,7 @@ const PageHome = {
                 const perDayPills = timesLen * doseEach;
 
                 const packDays = calcPackDays(unitCapacity, perDayPills);
-                // 余量是「当前还剩多少」，直接换算成还能撑多少天（见 calcRefillDays 注释，这就是这次修的 bug）
+                // 余量是「当前还剩多少盒」（已逐日递减），直接换算成还能撑多少天
                 const daysLeft = calcRefillDays(qty, packDays);
                 const totalDays = daysLeft; // 当前库存即全部可用天数（progress 未渲染，仅为结构一致）
 
@@ -360,7 +369,6 @@ const PageHome = {
                     const doseEach = (m.doseAmount != null) ? m.doseAmount : 1;
                     const perDayPills = timesLen * doseEach;
                     const elderId = mElderId;
-                    const elderName = (elderId && memberMap.get(elderId)) || (m.elderName || '未指定');
 
                     const startDt = m.startDate ? parseLocal(m.startDate) : parseLocal(m.createdAt);
                     startDt.setHours(0, 0, 0, 0);
@@ -410,7 +418,7 @@ const PageHome = {
                         const warn = s.daysLeft <= 7 ? 'color:#dc2626;' : (s.daysLeft <= 14 ? 'color:#d97706;' : '');
                         const badgeColor = s.daysLeft <= 7 ? '#fee2e2' : (s.daysLeft <= 14 ? '#fef3c7' : '#e0f2fe');
                         const badgeText = s.daysLeft <= 7 ? '#991b1b' : (s.daysLeft <= 14 ? '#92400e' : '#075985');
-                        const suggestDate = new Date(todayTs + Math.max(1, s.daysLeft) * DAY_MS).toISOString().slice(0, 10);
+                        const suggestDate = calcRefillDate(today, s.daysLeft);
                         return `<div style="padding:10px 0;border-bottom:1px solid #f1f5f9;">
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                                 <span style="font-weight:600;color:#2b7a78;cursor:pointer;" onclick="App.viewDrugInfo('${s.name.replace(/'/g, "\\'")}','${(s.specification||'').replace(/'/g, "\\'")}','${(s.manufacturer||'').replace(/'/g, "\\'")}','${(s.drugCode||'').replace(/'/g, "\\'")}')">${s.name}</span>
@@ -585,6 +593,7 @@ function renderImageGallery(images) {
 const PageRecordDetail = {
     _editing: false,
     _rawRecord: null,
+    _detailImages: [],
 
     render() {
         this.loadContent();
@@ -622,6 +631,7 @@ const PageRecordDetail = {
             const res = await Api.records.get(id);
             const r = res.record;
             this._rawRecord = r;
+            this._detailImages = r.images || [];
             // 基于老人ID检查是否有修改权限
             const canModify = App._canModifyMember(r.elderId);
             // 更新标题：药方→处方，其他保留原类型名
@@ -731,6 +741,19 @@ const PageRecordDetail = {
         }
     },
 
+    // 病历/报告编辑时附加图片管理：保存时按 ImageUploader 当前文件列表全量替换关联
+    _startEditImages() {
+        ImageUploader.init('editRecordImages', this._detailImages || []);
+    },
+
+    // 图片被全部移除时全量替换语义会清空关联，先让用户确认
+    async _confirmClearImages() {
+        if (!ImageUploader.isDirty('editRecordImages')) return true;
+        const ids = ImageUploader.getFileIds('editRecordImages');
+        if (ids.length > 0) return true;
+        return App.confirm('已移除全部图片，保存后这些图片将不再关联到此记录。确认继续？');
+    },
+
     _startEdit() {
         const r = this._rawRecord;
         if (!r || r.type === '药方') return;
@@ -774,12 +797,14 @@ const PageRecordDetail = {
             </div>
             ${typeFields}
             <div class="form-group"><label>医生</label><input id="${doctorId}" value="${escAttr(r.doctor)}" placeholder="主治医生"></div>
+            <div class="form-group"><label>图片</label><div id="editRecordImages"></div></div>
             <div style="display:flex;gap:12px;margin-top:16px;">
                 <button class="btn-secondary" onclick="App.closeModal()" style="flex:1;padding:10px;border-radius:24px;">取消</button>
                 <button class="btn-primary" onclick="PageRecordDetail._doEdit()" style="flex:1;padding:10px;border-radius:24px;">保存</button>
             </div>
         </div>`);
 
+        this._startEditImages();
         // 如果有医院/科室值，尝试匹配列表中的已有项
         if (r.hospital) setTimeout(() => HospitalSuggest.matchAndFill(document.getElementById(hospId), r.hospital), 100);
         if (r.department) setTimeout(() => DeptSuggest.matchAndFill(document.getElementById(deptId), r.department), 100);
@@ -823,7 +848,11 @@ const PageRecordDetail = {
         }
 
         try {
+            if (!await this._confirmClearImages()) return;
             App.toast('保存中...');
+            // 与添加页一致：未上传图片时不传 fileIds，避免误清空已有图片
+            const fileIds = ImageUploader.getFileIds('editRecordImages');
+            if (fileIds.length > 0) data.fileIds = fileIds;
             await Api.records.update(r.id, data);
             App.closeModal();
             App.toast('修改成功');
@@ -2858,7 +2887,8 @@ const PageAddDrug = {
                 </div>
             </div>
             <div class="form-group"><label>服药人 *</label><select id="drugElder">${elderOptions || '<option value="">请先添加家庭成员</option>'}</select></div>
-            <div class="form-group"><label>药品名称 *</label><input id="drugName" placeholder="输入名称或拼音首字母（如 SHP）" autocomplete="off" onclick="DrugSuggest.showSuggestions(this)" oninput="DrugSuggest.onInput(this,'drugCodeHidden',{specDosage:'specDosage',specDosageUnit:'specDosageUnit',unitCapacity:'unitCap',unitCapacityUnit:'unitCapUnit',manufacturer:'drugManu'})"><input type="hidden" id="drugCodeHidden"></div>
+            <div class="form-group"><label>药品名称 *</label><input id="drugName" placeholder="输入名称或拼音首字母（如 SHP）" autocomplete="off" onclick="DrugSuggest.showSuggestions(this)" oninput="DrugSuggest.onInput(this,'drugCodeHidden',{specDosage:'specDosage',specDosageUnit:'specDosageUnit',unitCapacity:'unitCap',unitCapacityUnit:'unitCapUnit',manufacturer:'drugManu'}, PageAddDrug.onCategoryChange)"><input type="hidden" id="drugCodeHidden"></div>
+            <div class="form-group"><label>药品分类 <span style="color:#64748b;font-size:12px;font-weight:400;">（自动判定，可修改）</span></label><select id="drugCategory" onchange="this._userPicked=true">${DRUG_CATEGORIES.map(c => `<option value="${c}"${c === '其他' ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
             <div class="form-group"><label>规格（每片/袋含量） *</label><div style="display:flex;gap:8px"><input id="specDosage" type="number" step="1" min="0" placeholder="如 0.25" style="flex:2"><select id="specDosageUnit" style="flex:1"><option value="g">g</option><option value="mg">mg</option><option value="ml">ml</option><option value="μg">μg</option></select></div></div>
             <div class="form-group"><label>单位容量（每盒/瓶数量） *</label><div style="display:flex;gap:8px"><input id="unitCap" type="number" step="1" min="0" placeholder="如 20" style="flex:2"><select id="unitCapUnit" style="flex:1"><option value="片">片</option><option value="粒">粒</option><option value="袋">袋</option><option value="支">支</option><option value="瓶">瓶</option><option value="贴">贴</option></select></div></div>
             <div class="form-group"><label>生产厂商</label><input id="drugManu" placeholder="生产单位"></div>
@@ -2872,6 +2902,22 @@ const PageAddDrug = {
 
     afterRender() {
         ImageUploader.init('drugImages');
+        // 页面渲染后按当前药名同步一次分类（草稿恢复场景）
+        setTimeout(() => PageAddDrug.onCategoryChange(), 0);
+    },
+
+    // 名称变化时自动判定分类；用户手动改过的分类不再被覆盖
+    async onCategoryChange() {
+        const nameEl = document.getElementById('drugName');
+        const catEl = document.getElementById('drugCategory');
+        if (!nameEl || !catEl) return;
+        const name = nameEl.value.trim();
+        if (!name) return;
+        if (catEl._userPicked) return;
+        try {
+            const r = await Api.drugLibrary.classify({ name });
+            if (r && r.category && nameEl.value.trim() === name && !catEl._userPicked) catEl.value = r.category;
+        } catch (e) { /* 分类失败保留上一次选择 */ }
     },
 
     // 粘贴药盒/说明书文本自动识别：event 来自 onpaste，传 null 时从文本框读取（手动点"识别"按钮）
@@ -3040,8 +3086,8 @@ const PageDrugDetail = {
             if (field === 'expiryDate') {
                 payload.expiryDate = value || null;
             } else if (field === 'remainingQuantity') {
-                const n = parseInt(value);
-                payload.remainingQuantity = isNaN(n) ? 0 : Math.max(0, n);
+                const n = parseFloat(value);
+                payload.remainingQuantity = Number.isFinite(n) ? Math.max(0, n) : 0;
             }
             await Api.drugs.updateInventoryItem(id, payload);
             App.toast('已更新');
@@ -3059,7 +3105,7 @@ const PageDrugDetail = {
             return `<div style="display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;font-size:0.9em;width:100%;box-sizing:border-box;">
                 <div style="display:flex;align-items:center;gap:6px;">
                     <span style="color:#64748b;white-space:nowrap;">余量</span>
-                    <input id="qty_${r.id}" type="number" min="0" value="${r.remainingQuantity}" style="width:56px;padding:4px 6px;border:1px solid #2b7a78;border-radius:4px;text-align:center;${bgStyle}">
+                    <input id="qty_${r.id}" type="number" min="0" step="0.001" value="${r.remainingQuantity}" style="width:56px;padding:4px 6px;border:1px solid #2b7a78;border-radius:4px;text-align:center;${bgStyle}">
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                     <span style="color:#64748b;white-space:nowrap;">有效期</span>
@@ -3074,7 +3120,7 @@ const PageDrugDetail = {
         return `<div style="display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font-size:0.9em;width:100%;box-sizing:border-box;">
             <div style="display:flex;align-items:center;gap:6px;">
                 <span style="color:#64748b;white-space:nowrap;">余量</span>
-                <span style="color:${textColor};font-weight:500;">${r.remainingQuantity != null ? r.remainingQuantity : r.quantity}</span><span style="color:#64748b;">${r.quantityUnit || '盒'}</span>
+                <span style="color:${textColor};font-weight:500;">${r.remainingQuantity != null ? cleanNumber(r.remainingQuantity) : cleanNumber(r.quantity)}</span><span style="color:#64748b;">${r.quantityUnit || '盒'}</span>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
                 <span style="color:#64748b;white-space:nowrap;">有效期</span>
@@ -3099,9 +3145,9 @@ const PageDrugDetail = {
         const qtyEl = document.getElementById(`qty_${id}`);
         const expEl = document.getElementById(`exp_${id}`);
         if (!qtyEl || !expEl) return;
-        const qty = parseInt(qtyEl.value);
+        const qty = parseFloat(qtyEl.value);
         const exp = expEl.value || null;
-        if (isNaN(qty) || qty < 0) { App.toast('请输入有效的余量'); return; }
+        if (!Number.isFinite(qty) || qty < 0) { App.toast('请输入有效的余量'); return; }
         // 余量不能大于这条入库记录的初始数量（后端也会再校验一次）
         const rec = this._records && this._records.find(x => String(x.id) === String(id));
         const maxQty = rec ? Number(rec.quantity || 0) : Infinity;
@@ -3160,6 +3206,8 @@ const PageDrugInfo = {
     async afterRender() {
         const drugCode = App.state.currentDrugCode || '';
         const drugName = App.state.currentDrugName || '';
+        const drugSpec = App.state.currentDrugSpec || '';
+        const drugManufacturer = App.state.currentDrugManufacturer || '';
         let d = null;
 
         if (drugCode) {
@@ -3172,7 +3220,7 @@ const PageDrugInfo = {
             }
         } else {
             try {
-                const res = await Api.drugLibrary.search(drugName, 1);
+                const res = await Api.drugLibrary.search({ name: drugName, specification: drugSpec, manufacturer: drugManufacturer }, 1);
                 const drugs = res.drugs || [];
                 if (drugs.length > 0) {
                     d = drugs[0];
@@ -3196,16 +3244,10 @@ const PageDrugInfo = {
                 const params = {};
                 if (d.code) params.code = d.code;
                 else if (d.name) params.name = d.name;
-                App.toast('正在获取药品说明书...');
+                // 获取说明书是后台补全，成功/未配置/未找到都不打扰用户，只在失败时提示
                 const fetchRes = await Api.drugLibrary.fetchInfo(params);
                 if (fetchRes && fetchRes.drug) {
                     this._showInfo(fetchRes.drug);
-                    if (fetchRes.fetched) {
-                        App.toast('说明书已更新');
-                    } else if (fetchRes.note) {
-                        // 未配置 / 未找到都要说清原因，别让用户对着"暂无数据"猜
-                        App.toast(fetchRes.note);
-                    }
                 }
             } catch (err) {
                 console.warn('[fetchInfo] 获取失败:', err.message);
@@ -3595,6 +3637,7 @@ const PageMedEdit = {
             });
 
             App.toast('已保存，历史记录已归档');
+            if (window.ReminderBridge) ReminderBridge.refreshSchedule();
             PageMedEdit.loadContent();
         } catch (err) {
             App.toast('保存失败: ' + err.message);
@@ -3630,6 +3673,7 @@ const PageMedEdit = {
             App.toast(endDate === today
                 ? '用药已结束，已归档到历史记录'
                 : `用药已结束（结束日期 ${endDate}），已归档到历史记录`);
+            if (window.ReminderBridge) ReminderBridge.refreshSchedule();
             PageMedEdit.loadContent();
         } catch (err) {
             App.toast('操作失败: ' + err.message);
@@ -3641,6 +3685,7 @@ const PageMedEdit = {
         try {
             await Api.medications.delete(medId);
             App.toast('已删除');
+            if (window.ReminderBridge) ReminderBridge.refreshSchedule();
             PageMedEdit.loadContent();
         } catch (err) {
             App.toast('删除失败: ' + err.message);

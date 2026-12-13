@@ -101,3 +101,33 @@ test('Authorization Header 也能鉴权（WebToApp 原生 WS 服务走 ws_header
   }).catch(async ([closeCode]) => closeCode);
   assert.notEqual(code, 4401);
 });
+
+
+test('Issue #20: WebSocket 提醒按登录用户本人取药，不按家庭组共享范围', async () => {
+  const token = jwt.sign({ userId: db.users[0].id, familyId: db.families[0].id }, process.env.JWT_SECRET);
+  const captured = [];
+  const originalQuery = fakePool.query;
+  fakePool.query = async (sql, params) => {
+    const text = String(sql);
+    if (text.includes('FROM medications m') && text.includes("m.reminder = 1")) {
+      captured.push({ sql: text, params });
+      return [[]];
+    }
+    if (text.includes('FROM user_families')) return [[]];
+    return originalQuery(sql, params);
+  };
+  try {
+    const ws = connect(token);
+    await once(ws, 'open');
+    await new Promise(resolve => setTimeout(resolve, 150));
+    ws.close();
+  } finally {
+    fakePool.query = originalQuery;
+  }
+  assert.ok(captured.length >= 1, '应发起用药查询');
+  for (const q of captured) {
+    assert.match(q.sql, /e\.user_id = \?/, '必须按登录用户筛选');
+    assert.doesNotMatch(q.sql, /user_families/, '不能按家庭组共享范围筛选');
+    assert.ok(q.params.includes(db.users[0].id), '参数里要带当前登录用户 ID');
+  }
+});

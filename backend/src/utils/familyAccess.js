@@ -27,6 +27,27 @@ function familyAccessFilter(familyId, prefix = '') {
 }
 
 /**
+ * 只取「登录者本人」的用药。用药提醒是「我该吃药了」，不是「家庭组里有人在吃药」：
+ * 家庭共享只负责让页面能查看家人的资料，系统通知必须只发给当事人。
+ * 按 elder 的 user_id 反查本人档案；手动添加的成员（老人/小孩）没有 user_id，按家庭归属。
+ *
+ * @param {string} userId - 当前登录用户 ID
+ * @param {string} familyId - 当前家庭组 ID（兜底用）
+ * @param {string} prefix - 表前缀，如 'm.'
+ */
+function selfReminderFilter(userId, familyId, prefix = '') {
+  return {
+    sql: `EXISTS (
+      SELECT 1 FROM elders e WHERE e.id = ${prefix}elder_id AND e.user_id = ?
+    ) OR EXISTS (
+      SELECT 1 FROM elders e WHERE e.id = ${prefix}elder_id
+        AND e.user_id IS NULL AND e.family_id = ?
+    )`,
+    params: [userId, familyId]
+  };
+}
+
+/**
  * 手动添加的成员：没有绑定登录账号（elders.user_id 为空），一般是家里的老人或小孩。
  * 这类成员在家庭组内不做成员间授权，人人可编辑。
  */
@@ -125,6 +146,7 @@ function checkElderDeletable(elder) {
 module.exports = {
   FAMILY_MEMBER_LIMIT,
   familyAccessFilter,
+  selfReminderFilter,
   countFamilyMembers,
   isManualMember,
   isFamilyMember,

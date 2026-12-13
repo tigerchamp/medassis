@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const { resolveDrugCode } = require('../utils/drugLibrary');
 const { getEntityFiles, setEntityFiles, deleteEntityFiles } = require('../utils/entityFiles');
 const { familyAccessFilter, canModifyElder } = require('../utils/familyAccess');
+const { DRUG_CATEGORIES, classifyDrug } = require('../utils/drugCategory');
 
 function fmtDateTime(d) {
   if (d instanceof Date) {
@@ -83,8 +84,10 @@ function computeStatus(expiryDate, currentStatus) {
 }
 
 function formatDrug(d) {
-  // 分类优先：type1(用户友好名如"肠胃用药") > category(药理学分类) > "其他"
-  let category = d.type1 || d.category || '';
+  // 分类优先：已是标准分类的直接用；否则按名称/适应症/药理学分类归一化判定
+  let category = DRUG_CATEGORIES.includes(d.type1) ? d.type1
+    : DRUG_CATEGORIES.includes(d.category) ? d.category
+    : classifyDrug({ name: d.name, type1: d.type1, category: d.category, indication: d.indication, syz: d.syz });
   return {
     id: d.id,
     familyId: d.family_id,
@@ -237,7 +240,7 @@ async function addDrug(req, res) {
   try {
     const familyId = req.familyId;
     const userId = req.user.id;
-    const { elderId, drugCode, name, specification, specDosage, specDosageUnit, unitCapacity, unitCapacityUnit, manufacturer, quantity, quantityUnit, expiryDate, note, fileIds } = req.body;
+    const { elderId, drugCode, name, specification, specDosage, specDosageUnit, unitCapacity, unitCapacityUnit, manufacturer, quantity, quantityUnit, expiryDate, note, fileIds, category } = req.body;
 
     if (!drugCode && !name) {
       return res.status(400).json({ error: '请选择或输入药品名称' });
@@ -263,7 +266,8 @@ async function addDrug(req, res) {
       unitCapacityUnit,
       manufacturer,
       ownerUserId: req.user.id,
-      familyUserIds
+      familyUserIds,
+      category
     });
 
     const finalName = resolved.name;
@@ -700,6 +704,44 @@ async function _aggregateInventory(pool, familyId) {
 }
 
 /**
+ * 构造「结束用药计划时，同步取消长期用药勾选」的 UPDATE。
+ *
+ * 背景：长期用药保存会把勾选过的药重新建/恢复成 active 计划。
+ * 若只在用药计划里把药改成 ended，长期用药仍勾着，下次保存长期用药时
+ * 这味药又被恢复——用户刚停掉的药出现在用药计划里。
+ * 所以结束时按同一服药人 + 同一药品（优先 drug_code，缺失退回 name）
+ * 把长期用药勾选一并清掉。
+ *
+ * @returns {{sql:string, params:Array}|null} 没有可匹配条件时返回 null
+ */
+function buildUncheckChronicSqlForMedication(med) {
+  if (!med) return null;
+  const code = med.drug_code || med.drugCode || null;
+  const name = med.drug_name || med.name || null;
+  if (!code && !name) return null;
+
+  // cm.elder_id 是"为谁设置"；历史数据为 NULL 时用库存归属 di.elder_id 兜底，
+  // 与 getChronicMeds / deleteChronicSql 的口径保持一致。
+  const match = code ? 'cm.drug_code = ?' : 'cm.drug_name = ?';
+  const matchVal = code || name;
+  return {
+    sql: `UPDATE chronic_medications cm
+          LEFT JOIN drug_inventory di ON cm.drug_inventory_id = di.id
+          SET cm.updated_at = NOW()
+          WHERE cm.family_id = ?
+            AND (cm.elder_id = ? OR (cm.elder_id IS NULL AND di.elder_id = ?))
+            AND ${match}`,
+    params: [med.family_id || null, med.elder_id || null, med.elder_id || null, matchVal]
+  };
+}
+
+async function uncheckChronicForEndedMedication(conn, med) {
+  const q = buildUncheckChronicSqlForMedication(med);
+  if (!q) return;
+  await conn.query(q.sql, q.params);
+}
+
+/**
  * 长期用药 → 用药计划 联动
  * - 新勾选的药品：该成员名下 history 里有 ended 计划则恢复；已有 active 则不动；
  *   都没有时按「早上一次、每次 1 个单位剂量」新建，用法用量交给用户自行核对
@@ -826,13 +868,17 @@ async function autoConsume(req, res) {
 
       if (dailyConsumption <= 0) continue;
 
-      // 3. 找到匹配的库存记录（drug_code + elder_id, remaining_quantity > 0）
+      // 3. 找到匹配的库存记录（drug_code + elder_id）。
+      // 不能只筛 remaining_quantity > 0：历史入库行的余量是 NULL（等于满仓 quantity），
+      // 这些行永远进不了消耗计算，首页倒计时就一直不变。用 COALESCE 把 NULL 当作 quantity。
       const invAccess = familyAccessFilter(familyId, 'di.');
       const [invRows] = await getPool().query(`
-        SELECT di.id, di.remaining_quantity, di.last_auto_calc_date, di.created_at, di.expiry_date
+        SELECT di.id, di.quantity, di.remaining_quantity,
+               COALESCE(di.remaining_quantity, di.quantity) AS current_remaining,
+               di.last_auto_calc_date, di.created_at, di.expiry_date
         FROM drug_inventory di
         WHERE (${invAccess.sql})
-          AND di.remaining_quantity > 0
+          AND COALESCE(di.remaining_quantity, di.quantity) > 0
           AND ${med.drug_code ? 'di.drug_code = ?' : 'di.name = ?'}
           AND di.elder_id ${med.elder_id ? '= ?' : 'IS NULL'}
         ORDER BY di.expiry_date ASC, di.created_at ASC
@@ -854,18 +900,33 @@ async function autoConsume(req, res) {
         const daysElapsed = Math.floor((todayStart - calcStart) / (24 * 60 * 60 * 1000));
         if (daysElapsed <= 0) continue;
 
-        // 5. 计算消耗量并扣减
-        const consumed = Math.floor(dailyConsumption * daysElapsed);
+        // 5. 计算消耗量并扣减。
+        // 余量支持小数盒（比如 1 盒 20 片、每天 1 片 = 每天 0.05 盒），
+        // 所以这里不能再 Math.floor：否则每天不足 1 盒的消耗被丢掉，
+        // 倒计时就会按「每盒天数」阶梯式跳变，而不是逐日递减。
+        const consumed = dailyConsumption * daysElapsed;
         if (consumed <= 0) continue;
 
-        const newRemain = Math.max(0, inv.remaining_quantity - consumed);
-        const actualConsumed = inv.remaining_quantity - newRemain;
+        const currentRemain = Number(inv.current_remaining);
+        const newRemain = normalizeRemainingQuantity(Math.max(0, currentRemain - consumed));
+        const actualConsumed = currentRemain - newRemain;
         if (actualConsumed <= 0) continue;
 
-        await getPool().query(
-          `UPDATE drug_inventory SET remaining_quantity = ?, last_auto_calc_date = NOW(), updated_at = NOW() WHERE id = ?`,
-          [newRemain, inv.id]
-        );
+        // 基准时间推进到本次实际扣减对应的那一天，剩余不足一天的部分留到下次累计。
+        // 用「实际扣掉的量 / 每天消耗量」而不是直接 NOW()，避免跨天重复扣减或漏扣。
+        const daysActuallyConsumed = actualConsumed / dailyConsumption;
+        const nextCalc = new Date(calcStart.getTime() + daysActuallyConsumed * 24 * 60 * 60 * 1000);
+        if (new Date(nextCalc) > new Date(inv.last_auto_calc_date || inv.created_at)) {
+          await getPool().query(
+            `UPDATE drug_inventory SET remaining_quantity = ?, last_auto_calc_date = ?, updated_at = NOW() WHERE id = ?`,
+            [newRemain, nextCalc, inv.id]
+          );
+        } else {
+          await getPool().query(
+            `UPDATE drug_inventory SET remaining_quantity = ?, updated_at = NOW() WHERE id = ?`,
+            [newRemain, inv.id]
+          );
+        }
         totalConsumed += actualConsumed;
         updatedRecords++;
       }
@@ -892,18 +953,26 @@ module.exports = {
   // 内部函数，导出仅供 backend/test 回归测试使用
   _aggregateInventory,
   _syncMedicationPlans,
+  buildUncheckChronicSqlForMedication,
+  uncheckChronicForEndedMedication,
   validateRemainingQuantity,
+  normalizeRemainingQuantity,
   deleteChronicSql,
   deleteChronicParams,
 };
 
 // 更新单条入库记录（有效期/余量）
-// 余量校验：余量是「还剩下多少」，不能是负数，也不能比这条入库记录的初始数量（total）还多
+// 余量校验：余量是「还剩下多少盒」，允许小数盒（逐日消耗），不能为负、不能超过初始数量
 function validateRemainingQuantity(remaining, total) {
   const rem = Number(remaining);
-  if (isNaN(rem) || rem < 0) return '余量必须是非负整数';
+  if (!Number.isFinite(rem) || rem < 0) return '余量必须是非负数字';
   if (rem > Number(total || 0)) return '余量不能大于初始数量（' + Number(total || 0) + '）';
   return '';
+}
+
+// 余量落库口径：保留 3 位小数，避免 0.05 连扣出现 0.049999999999999996
+function normalizeRemainingQuantity(remaining) {
+  return Math.round(Number(remaining) * 1000) / 1000;
 }
 
 async function updateInventoryItem(req, res) {
@@ -945,7 +1014,7 @@ async function updateInventoryItem(req, res) {
     }
     if (remainingQuantity !== undefined) {
       updates.push('remaining_quantity = ?');
-      params.push(remainingQuantity);
+      params.push(normalizeRemainingQuantity(remainingQuantity));
       // 手动修改余量时重置自动计算基准时间，避免下次自动消耗覆盖手动值
       updates.push('last_auto_calc_date = NOW()');
     }

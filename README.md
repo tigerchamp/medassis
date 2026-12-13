@@ -94,36 +94,63 @@ npm test
 
 ## 📱 安卓系统用药提醒（WebToApp）
 
-用药计划保存后，后端按服药时间生成提醒；App 内通过 WebToApp 的通知服务弹出**系统通知**，App 退到后台也生效。
+用药计划保存后，由后端按北京时间生成服药时间；App 内通过 WebToApp 原生能力弹**系统通知**，退到后台也能触发。
 
-### 后端
+### 后端接口
 
-- `GET /api/reminders/due?lookaheadMinutes=15`：带 JWT 请求，返回未来 15 分钟内应推送的提醒：
-  `{ notifications: [{ id, title, body, url }, ...], serverTime }`。
-  `id` 由「用药 ID + 日期 + 时间」组成，客户端按 `id` 去重，重复拉取不会重复弹通知。
-- 时间按**北京时间**计算；只推送 `reminder=true`、`status=active`、在起止日期内的用药。
-- 已发送记录只在**内存**中保留最近一个窗口：后端重启后同一时刻的提醒可能补发一次，客户端去重兜住。
+- `GET /api/reminders/due?lookaheadMinutes=15`：JWT 鉴权，返回未来 15 分钟内应推送的提醒 `{ notifications: [{ id, title, body, url }, ...], serverTime }`。`id` 由「用药 ID + 日期 + 时间」组成，供浏览器兜底轮询按 id 去重。
+- `GET /api/reminders/schedule?days=7`：JWT 鉴权，返回未来 N 天（默认 7，最大 30）要排的本地通知 `{ notifications: [{ tag, title, body, triggerAt, time, date, medicationId }], serverTime }`。`triggerAt` 是毫秒级 UTC 时间戳，直接交给 `NativeBridge.scheduleNotification`。
+- 两者都按北京时间算，只取 `reminder=true`、`status=active`、在起止日期内的用药，且**只取登录者本人的用药**（按 elder 档案的 `user_id` 归属，手动添加的家庭成员按 `family_id` 归属）。家庭组共享只用于页面查看家人资料，不会把别人的用药排进自己的手机通知。
 
-### WebToApp 静态配置的边界（重要）
+### 方案一：本地闹钟排程（已实现，推荐）
 
-WebToApp 把「编辑通用配置 → APK 导出 → 通知」里的 `pollUrl` / `wsUrl` / Headers / 认证 Token 写进 APK 内的 `app_config.json`，原生通知服务启动时读取，页面 JS 无法修改。也就是说这些字段对一台设备上的所有用户都是**同一个固定值**：
+页面登录后用当前 token 拉 `/api/reminders/schedule?days=7`，把未来 7 天的服药时间通过 `NativeBridge.scheduleNotification` 排成 Android 本地通知。tag 为稳定 id，重复打开只会覆盖旧闹钟；新增 / 修改 / 结束 / 删除用药、退出登录都会自动重排或取消。闹钟由 Android AlarmManager 持有，App 退到后台甚至进程被回收后仍可触发；不依赖任何静态 token，通知按当前登录用户生成。
 
-- **不能填用户的登录 JWT**：登录后页面里拿到的 token 是动态签发的，没法回写进已经打包好的 APK；就算硬填一个，7 天后过期，而且所有用户共用同一身份，家庭数据会串。
+编辑器配置：
+
+1. 「特殊设置 → 原生桥」打开 `NativeBridge`，在能力列表勾选「定时通知」（`notificationScheduled`，默认开启）。这一步决定 `NativeBridge.scheduleNotification` 是否可用。
+2. 「特殊设置 → 通知 polyfill」可一并打开，让浏览器兜底轮询也进系统通知栏（App 前台时多一层保险）。
+3. 系统设置里允许该 App 的通知权限；希望进程被冻结后仍准时触发，再关闭电池优化 / 允许后台运行。Android 12+ 未授予精确闹钟权限时 WebToApp 会自动退回近似闹钟，可能延迟几分钟。
+
+卸载 / 更新应用或清除数据后闹钟会丢，页面下次打开时自动重排。
+
+### 方案二：浏览器兜底轮询（前台生效）
+
+`js/reminders.js` 在登录后每分钟拉 `/api/reminders/due`，走 Web Notification polyfill 弹通知。只在页面存活 / App 前台时生效，无需额外原生配置；开启「特殊设置 → 通知 polyfill」即可。
+
+### 方案三：原生静态通道 + 设备绑定（需改造服务端和 APK，留作后续）
+
+静态 `pollUrl` / `wsUrl` 不带登录 JWT（静态配置无法按用户写入），服务端按 `X-Device-Id` 关联该设备最后登录的用户，页面登录时把设备 ID 与用户绑定。改动较大，暂未实现。
+
+### 关于 APK 导出里的静态通知配置（边界）
+
+WebToApp 把「APK 导出 → 通知」里的 `pollUrl` / `wsUrl` / Headers 写进 APK 内的 `app_config.json`，原生通知服务启动时读取，页面 JS 无法修改，对一台设备上的所有用户都是同一个固定值：
+
+- **不能填用户的登录 JWT**：登录 token 是运行时签发的，没法回写进已经打包好的 APK；就算硬填一个，7 天后过期，而且所有人共用同一身份，家庭数据会串。
 - 轮询服务不带设备标识；WebSocket 服务会带 `X-Device-Id`（设备 ID，不是用户 ID），默认也不认识本项目的用户体系。
+- 静态通道只适合「一个 APK = 一个固定身份」（单人自用、设备专属推送码），不适合本项目多用户多家庭场景。若确实要用，Header / `?token=` 填的是**打包时固定的推送凭证**，不是任何用户的登录 JWT。
+- 页面登录后会把对应的动态配置写到 `window.__wtaReminderConfig`，仅用于调试查看，原生服务不会读取，不能当作配置入口。
 
-所以原生静态通道只适合「一个 APK = 一个固定身份」的场景（例如单人自用、设备专属推送码），**不适合本项目这种多用户多家庭的应用**。
+### 排查：原生闹钟到底排上没有
 
-### 三条可行路径
+页面在关键节点（原生桥探测、排程接口结果、闹钟提交数量、清空闹钟）会输出 `[FH-REMINDER-PROBE]` 探测报告。它同时写进 WebView console 和**服务端日志** `backend/logs/app-YYYY-MM-DD.log`，后者不依赖 WebView console 收集，导 `app_log.txt` 看不到时也能查。
 
-1. **页面内轮询（已实现，零配置）**：`js/reminders.js` 在登录后用当前登录 token 每分钟拉 `/api/reminders/due`，走 Web Notification polyfill 弹系统通知。只在前台 / 页面存活时生效；开启「特殊设置 → 通知 polyfill」即可。
-2. **本地闹钟排程（推荐，按用户动态且后台可触发）**：登录后由页面读取当前用户的用药计划，调用 WebToApp 原生桥 `NativeBridge.scheduleNotification` 把未来的服药时间排成本地通知（tag 用稳定 id 防重复）。不依赖任何静态 token，通知按当前登录用户生成；系统闹钟在进程被回收后仍会触发（OEM 省电策略仍可能延迟）。需在「特殊设置 → 原生桥」打开「定时通知」能力（默认开启），退出登录时用 `cancelNotification(tag)` 清理。卸载 / 更新应用或清除数据后闹钟会丢，页面下次打开时重排即可。
-3. **原生静态通道 + 设备绑定（需改造服务端和 APK）**：静态 `wsUrl` 不带 JWT，服务端按 `X-Device-Id` 关联该设备最后登录的用户，页面登录时把设备 ID 与用户绑定。改动较大，留作后续。
+在服务端日志里搜 `FH-REMINDER-PROBE`，按 `event` 看：
 
-### 编辑器配置（仅当使用原生静态通道时）
+- `native_bridge_missing`：`nativeBridge=false`，原生桥没注入，本地闹钟从没排上 → 检查编辑器「原生桥」和「定时通知」。
+- `schedule_summary`：`total` / `future` / `past` 是接口返回的条数，`future=0` 表示按当前用户没有可排的用药。
+- `native_schedule_result`：`requested` 准备排几条、`accepted` 原生桥接受几条；`accepted=0` 就是桥没接住。
+- `schedule_http_error` / `schedule_request_error`：`status` 或 `error` 定位接口问题。
+- `schedule_cleared`：`cancelled` 是取消的闹钟数；登录过期或退出登录会触发。
 
-1. 「编辑通用配置 → APK 导出 → 通知」打开，按导出类型选择轮询或 WebSocket（二选一即可，都填会收到两次）：
-   - 轮询：`pollUrl` 填通知接收地址，`pollInterval = 5` 分钟；Header 里填该 APK 固定的推送凭证。
-   - WebSocket：`wsUrl` 填通知推送地址；Header 同上，或在地址后加 `?token=<固定推送码>`。
-   - 这里的 token 是**打包时固定的推送凭证**，不是某个用户的登录 JWT。两种服务都把收到的 `{ title, body, url }` JSON 直接转成系统通知，无需 `NativeBridge`。
-2. 「编辑通用配置 → 特殊设置 → 通知 polyfill」打开，让页面里的 `new Notification()` 也进系统通知栏（页面内轮询需要）。
-3. 若希望 App 完全退出后仍能收到，再开启「后台运行 / 自启动」——WebToApp 的通知服务本身是前台服务，但系统省电策略仍可能冻结进程。
+探测只报数量和布尔值，不含 JWT、药品名或正文。排查完在 WebView console 执行 `localStorage.setItem('fh_reminder_debug', 'off')` 即同时关掉 console 输出和服务端上报，无需重新打包。
+
+### 排查用的调试日志（临时）
+
+`js/reminders.js` 会在 WebView console 打印 `[FH-REMINDER-DEBUG]` 开头的排程摘要，WebToApp 的日志导出会把 console 写进 `app_log.txt`。日志只含条数、tag 和是否在未来，不含 token 或药品内容。关注三类行：
+
+- `未检测到原生桥`：NativeBridge 未注入或未开「定时通知」能力，本地闹钟不会排。
+- `排程返回摘要`：看 `total`（接口返回条数）、`future`（未来可排条数）和 `tags`；`total=0` 说明接口按当前用户没查到可排的用药。
+- `本地闹钟提交结果`：`requested` 是准备排的条数，`accepted` 是原生桥接受的条数；两者不一致说明 `scheduleNotification` 调用失败。
+
+排查完在 WebView console 执行 `localStorage.setItem('fh_reminder_debug', 'off')` 即可关闭，无需重新打包；执行 `removeItem('fh_reminder_debug')` 可重新打开。

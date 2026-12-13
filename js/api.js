@@ -117,6 +117,7 @@ const Api = {
         // check / match 支持传入字符串（仅药品名）或对象（药品名 + 规格 + 单位容量 + 厂商）
         check: (params) => api(`/drug-library/check?${_drugQuery(params)}`),
         match: (params) => api(`/drug-library/match?${_drugQuery(params)}`),
+        classify: (params) => api(`/drug-library/classify?${new URLSearchParams(params).toString()}`),
         add: (d) => api('/drug-library/add', { method: 'POST', body: JSON.stringify(d) }),
     },
     hospitals: {

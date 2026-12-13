@@ -2,6 +2,7 @@ const { getPool } = require('../config/database');
 const { v4: uuidv4 } = require('uuid');
 const { pinyin } = require('pinyin-pro');
 const logger = require('./logger');
+const { classifyDrug, normalizeCategory } = require('./drugCategory');
 
 /**
  * 获取产品名称的拼音首字母缩写（如 三黄片 -> SHP）
@@ -318,7 +319,10 @@ async function resolveDrugCode(params) {
     unitCapacity = null,
     unitCapacityUnit = null,
     ownerUserId = null,
-    familyUserIds = null
+    familyUserIds = null,
+    category = null,
+    type1 = null,
+    indication = null
   } = params || {};
 
   // 可见范围过滤条件：标准共享数据(owner_user_id IS NULL) + 当前用户及家庭组私有数据
@@ -378,7 +382,7 @@ async function resolveDrugCode(params) {
     logger.info('药品解析: 新增前查重命中，复用已有药品', { code: dup.code, name: trimmedName });
     return await _resolveExisting(pool, dup, specFields);
   }
-  const newCode = await _createDrugRow(pool, { name: trimmedName, ...specFields, ownerUserId });
+  const newCode = await _createDrugRow(pool, { name: trimmedName, ...specFields, ownerUserId, category: category || classifyDrug({ name: trimmedName }), type1, indication });
 
   return {
     code: newCode,
@@ -398,13 +402,14 @@ async function resolveDrugCode(params) {
 /**
  * 在 drugs 表新增一条药品记录（UUID code），返回新 code。
  */
-async function _createDrugRow(pool, { name, specification = null, specDosage = null, specDosageUnit = null, unitCapacity = null, unitCapacityUnit = null, manufacturer = null, ownerUserId = null, dosageForm = null, approvalNumber = null }) {
+async function _createDrugRow(pool, { name, specification = null, specDosage = null, specDosageUnit = null, unitCapacity = null, unitCapacityUnit = null, manufacturer = null, ownerUserId = null, dosageForm = null, approvalNumber = null, category = null, type1 = null, indication = null }) {
   const code = uuidv4();
   const pinyinAbbr = getPinyinAbbr(name);
+  const finalCategory = category || classifyDrug({ name, type1, category: null, indication });
   await pool.query(
-    `INSERT INTO drugs (code, approval_number, name, pinyin_abbr, dosage_form, specification, spec_dosage, spec_dosage_unit, unit_capacity, unit_capacity_unit, manufacturer, owner_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [code, approvalNumber || null, name, pinyinAbbr, dosageForm || null, specification || null, specDosage || null, specDosageUnit || null, unitCapacity || null, unitCapacityUnit || null, manufacturer || null, ownerUserId || null]
+    `INSERT INTO drugs (code, approval_number, name, pinyin_abbr, dosage_form, specification, spec_dosage, spec_dosage_unit, unit_capacity, unit_capacity_unit, manufacturer, owner_user_id, category)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [code, approvalNumber || null, name, pinyinAbbr, dosageForm || null, specification || null, specDosage || null, specDosageUnit || null, unitCapacity || null, unitCapacityUnit || null, manufacturer || null, ownerUserId || null, finalCategory]
   );
   return code;
 }
