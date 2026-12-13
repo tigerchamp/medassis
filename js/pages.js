@@ -369,7 +369,6 @@ const PageHome = {
                     const doseEach = (m.doseAmount != null) ? m.doseAmount : 1;
                     const perDayPills = timesLen * doseEach;
                     const elderId = mElderId;
-                    const elderName = (elderId && memberMap.get(elderId)) || (m.elderName || '未指定');
 
                     const startDt = m.startDate ? parseLocal(m.startDate) : parseLocal(m.createdAt);
                     startDt.setHours(0, 0, 0, 0);
