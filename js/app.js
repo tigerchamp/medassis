@@ -2408,10 +2408,11 @@ const App = {
         }, { passive: true });
         document.addEventListener('touchmove', (e) => {
             const y = (e.touches && e.touches[0] && e.touches[0].clientY) || 0;
-            if (y <= startY) return;               // 向上滑，正常滚动，不拦
-            // 找到手指所在的滚动容器（自研下拉列表、弹框、主内容区），让它们内部能正常滚
+            if (y - startY < 4) return;            // 只有明显向下拉才可能是下拉刷新，向上/轻微抖动都放行
+            // 找到手指所在的滚动容器（识别原文、自研下拉列表、弹框、主内容区），让它们内部能正常滚
             const scroller = (e.target && e.target.closest)
-                ? (e.target.closest('.dialog-select-list')
+                ? (e.target.closest('#ocrTextOverlay textarea')
+                   || e.target.closest('.dialog-select-list')
                    || e.target.closest('.dialog-box')
                    || e.target.closest('.modal-content')
                    || e.target.closest('#dialogOverlay')
@@ -2527,11 +2528,14 @@ const App = {
                     <textarea readonly style="flex:1;width:100%;border:none;padding:16px;font-size:14px;line-height:1.7;white-space:pre-wrap;resize:none;outline:none;font-family:inherit;color:#333;" onclick="event.stopPropagation()">${this._escAttr(text)}</textarea>
                 </div>
             </div>`;
+        // 浮层打开时同步锁定整页下拉刷新，但允许 textarea 内部正常滚动
+        this._syncPtrLock();
     },
 
     closeOcrTextFullscreen() {
         const overlay = document.getElementById('ocrTextOverlay');
         if (overlay) overlay.innerHTML = '';
+        this._syncPtrLock();
     },
 
     async copyOcrText() {
