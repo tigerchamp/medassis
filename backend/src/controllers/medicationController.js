@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const { resolveDrugCode } = require('../utils/drugLibrary');
 const { getEntityFiles, setEntityFiles, deleteEntityFiles } = require('../utils/entityFiles');
 const { familyAccessFilter, canModifyElder } = require('../utils/familyAccess');
+const { uncheckChronicForEndedMedication } = require('./drugController');
 
 function fmtDateTime(d) {
   if (d instanceof Date) {
@@ -339,6 +340,17 @@ async function updateMedication(req, res) {
         `UPDATE medications SET ${updates.join(', ')} WHERE id = ?`,
         values
       );
+    }
+
+    // 停用用药计划时，同步取消长期用药里的勾选：
+    // 否则该药仍被长期用药勾着，下次保存长期用药又会被恢复成 active 计划。
+    if (status === 'ended') {
+      await uncheckChronicForEndedMedication(getPool(), {
+        family_id: familyId,
+        elder_id: medElderId,
+        drug_code: medications[0].drug_code,
+        name: medications[0].name
+      });
     }
 
     // 更新关联图片

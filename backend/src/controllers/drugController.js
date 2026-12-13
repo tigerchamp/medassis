@@ -704,6 +704,44 @@ async function _aggregateInventory(pool, familyId) {
 }
 
 /**
+ * 构造「结束用药计划时，同步取消长期用药勾选」的 UPDATE。
+ *
+ * 背景：长期用药保存会把勾选过的药重新建/恢复成 active 计划。
+ * 若只在用药计划里把药改成 ended，长期用药仍勾着，下次保存长期用药时
+ * 这味药又被恢复——用户刚停掉的药出现在用药计划里。
+ * 所以结束时按同一服药人 + 同一药品（优先 drug_code，缺失退回 name）
+ * 把长期用药勾选一并清掉。
+ *
+ * @returns {{sql:string, params:Array}|null} 没有可匹配条件时返回 null
+ */
+function buildUncheckChronicSqlForMedication(med) {
+  if (!med) return null;
+  const code = med.drug_code || med.drugCode || null;
+  const name = med.drug_name || med.name || null;
+  if (!code && !name) return null;
+
+  // cm.elder_id 是"为谁设置"；历史数据为 NULL 时用库存归属 di.elder_id 兜底，
+  // 与 getChronicMeds / deleteChronicSql 的口径保持一致。
+  const match = code ? 'cm.drug_code = ?' : 'cm.drug_name = ?';
+  const matchVal = code || name;
+  return {
+    sql: `UPDATE chronic_medications cm
+          LEFT JOIN drug_inventory di ON cm.drug_inventory_id = di.id
+          SET cm.updated_at = NOW()
+          WHERE cm.family_id = ?
+            AND (cm.elder_id = ? OR (cm.elder_id IS NULL AND di.elder_id = ?))
+            AND ${match}`,
+    params: [med.family_id || null, med.elder_id || null, med.elder_id || null, matchVal]
+  };
+}
+
+async function uncheckChronicForEndedMedication(conn, med) {
+  const q = buildUncheckChronicSqlForMedication(med);
+  if (!q) return;
+  await conn.query(q.sql, q.params);
+}
+
+/**
  * 长期用药 → 用药计划 联动
  * - 新勾选的药品：该成员名下 history 里有 ended 计划则恢复；已有 active 则不动；
  *   都没有时按「早上一次、每次 1 个单位剂量」新建，用法用量交给用户自行核对
@@ -915,6 +953,8 @@ module.exports = {
   // 内部函数，导出仅供 backend/test 回归测试使用
   _aggregateInventory,
   _syncMedicationPlans,
+  buildUncheckChronicSqlForMedication,
+  uncheckChronicForEndedMedication,
   validateRemainingQuantity,
   normalizeRemainingQuantity,
   deleteChronicSql,
