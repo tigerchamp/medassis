@@ -12,6 +12,11 @@ function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetc
   const logs = [];
   const probes = [];
   const intervals = [];
+  const listeners = {};
+  const document = {
+    visibilityState: 'hidden',
+    addEventListener(name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
+  };
   const testConsole = Object.create(console);
   testConsole.log = (...args) => logs.push(args.map(String).join(' '));
   const native = withNative ? {
@@ -34,6 +39,7 @@ function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetc
       if (scheduleFetch) return scheduleFetch(url, options);
       return { ok: true, json: async () => ({ notifications: plan }) };
     },
+    document,
     setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
     clearInterval: () => {},
     setTimeout: () => 1,
@@ -44,7 +50,10 @@ function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetc
   vm.createContext(sandbox);
   const code = fs.readFileSync(path.resolve(__dirname, '../../js/reminders.js'), 'utf8');
   vm.runInContext(code, sandbox, { filename: 'reminders.js' });
-  return { bridge: sandbox.window.ReminderBridge, scheduled, cancellations, store, logs, probes, intervals };
+  return {
+    bridge: sandbox.window.ReminderBridge, scheduled, cancellations, store, logs, probes, intervals,
+    document, listeners,
+  };
 }
 
 const future = Date.now() + 3600 * 1000;
@@ -120,6 +129,33 @@ test('登录后启动定期重排定时器（原生桥场景），退出登录�
   assert.equal(intervals[1].ms, bridge.scheduleRefreshMs);
   bridge.stop();
   assert.equal(bridge._scheduleTimer, null);
+});
+
+test('回到前台立刻补一次 due 轮询并按最新计划对账', async () => {
+  const staleTag = 'med-8-2026-11-25-07_00';
+  const { bridge, cancellations, store, document, listeners } = loadBridge({ plan: [] });
+  store.set('fh_reminder_schedule', JSON.stringify([{ tag: staleTag, triggerAt: Date.now() - 1000 }]));
+  bridge.start();
+  assert.equal((listeners.visibilitychange || []).length, 1, '应挂一次 visibilitychange 监听');
+  bridge.stop();
+  cancellations.length = 0;
+
+  document.visibilityState = 'visible';
+  (listeners.visibilitychange || []).forEach(fn => fn());
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  assert.ok(cancellations.includes(staleTag), '回到前台应把残留闹钟清掉');
+});
+
+test('切到后台的 visibilitychange 不做多余请求', () => {
+  const { bridge, listeners, probes } = loadBridge({ plan: [] });
+  bridge.start();
+  probes.length = 0;
+  bridge.check = () => { throw new Error('后台不应触发 check'); };
+  bridge.refreshSchedule = () => { throw new Error('后台不应触发对账'); };
+  Object.values(listeners).flat().forEach(fn => fn()); // visibilityState 仍为 hidden
+  assert.equal(probes.length, 0);
 });
 
 test('退出登录取消所有已排闹钟并清空缓存', () => {

@@ -118,6 +118,13 @@ npm test
 
 `js/reminders.js` 在登录后每分钟拉 `/api/reminders/due`，走 Web Notification polyfill 弹通知。只在页面存活 / App 前台时生效，无需额外原生配置；开启「特殊设置 → 通知 polyfill」即可。
 
+### 后台提醒为什么会被延迟
+
+WebView 被系统冻结时，页面里的 `setInterval` 不跑，`AlarmManager` 也可能被挂起；手机回到前台/用户重新打开界面时才补发 —— 表现就是「9 点的药 10 点才提醒」。所以：
+
+- `visibilitychange` 回到前台时立刻补一次 due 轮询 + 本地闹钟对账，不等下一分钟。
+- 要想后台准时触发，必须在系统设置里关掉该 App 的电池优化 / 允许后台运行（见方案一的编辑器配置第 3 条）。
+
 ### 方案三：原生静态通道 + 设备绑定（需改造服务端和 APK，留作后续）
 
 静态 `pollUrl` / `wsUrl` 不带登录 JWT（静态配置无法按用户写入），服务端按 `X-Device-Id` 关联该设备最后登录的用户，页面登录时把设备 ID 与用户绑定。改动较大，暂未实现。

@@ -24,6 +24,7 @@ const ReminderBridge = {
     _lastProbe: null,
     scheduleRefreshMs: 10 * 60 * 1000,
     _scheduleTimer: null,
+    _listening: false,
 
     /**
      * 排程探测：同时打进 WebView console 和上报服务端日志（backend/logs/app-*.log）。
@@ -269,9 +270,28 @@ const ReminderBridge = {
         }
     },
 
+    /**
+     * 回到前台立刻补一次：due 轮询 + 本地闹钟对账。
+     * App 退到后台被系统冻结时 setInterval 不跑，闹钟也可能被挂起，等到用户重新
+     * 打开界面才补发 —— 用户看到的「9 点的药 10 点才提醒」就是这么来的。
+     */
+    _bindVisibility() {
+        if (this._listening || typeof document === 'undefined' || !document.addEventListener) return;
+        this._listening = true;
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') this.checkNow();
+        });
+    },
+
+    checkNow() {
+        this.check();
+        if (this._native()) this.refreshSchedule();
+    },
+
     start() {
         if (this._running) return;
         this._running = true;
+        this._bindVisibility();
         this.check();
         this._timer = setInterval(() => this.check(), this.pollIntervalMs);
         // 用药可能在别的设备 / 网页端被停用，本机闹钟不会因此自动更新。
