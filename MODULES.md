@@ -454,7 +454,7 @@
 - 时间计算放后端，按**北京时间**（UTC+8）算，不依赖运行机器时区；客户端只需定时拉/订阅，不理解用药业务。
 - 提醒 id = `med-<用药ID>-<日期>-<HHmm>`，稳定且只含安全字符；前端 `localStorage` 与后端内存按 id 去重，重复拉取不会重复弹。
 - 后端「已推送」只存最近一个窗口在内存里：重启后同一时刻最多补发一次，客户端去重兜住。不建表、不改用药表结构。
-- WebToApp 原生通道（APK 导出配置里的轮询/WebSocket 服务）在 App 后台也能工作；浏览器兜底轮询只在页面打开时生效，依赖「通知 polyfill」。
+- WebToApp 原生通道（APK 导出配置里的轮询/WebSocket 服务）在 App 后台也能工作；浏览器兜底轮询只在页面打开时生效，依赖「通知 polyfill」。WebView 被系统冻结时 setInterval 不跑、闹钟也可能挂起，只能等回到前台补发；因此 `visibilitychange` 回到前台时立刻补一次 due 轮询 + 计划对账，避免延迟到下一个轮询周期。
 - 本地闹钟排程（已实现）：登录后拉 `/api/reminders/schedule?days=7`，用 `NativeBridge.scheduleNotification` 把未来 7 天服药点排成 Android 本地通知；tag = `med-<用药ID>-<北京时间日期>-<HHmm>`，稳定且可覆盖旧闹钟。用药增删改 / 退出登录时按 tag 重排或 `cancelNotification` 取消；前台每 10 分钟按最新计划对账一次，取消包括已过 triggerAt 但可能仍未触发的残留闹钟。取消 / 重排失败的 tag 留在 `fh_reminder_schedule` 缓存里下次重试，不被整体覆盖。闹钟由系统 AlarmManager 持有，不依赖静态 token，按当前登录用户生成。需要在编辑器开启 NativeBridge + 「定时通知」能力（`notificationScheduled`，默认开）。
 - WebToApp 的 APK 导出配置是静态的（`app_config.json`），页面 JS 无法修改；登录 JWT 不能按用户填进去。轮询服务不带设备标识，WebSocket 服务带 `X-Device-Id`（设备 ID，不是用户 ID），默认不认识本项目用户体系。原生静态通道只适合「一个 APK = 一个固定身份」，多用户场景请用本地闹钟排程或浏览器兜底轮询；若要用静态通道，Header / `?token=` 填的必须是打包时固定的推送凭证，不是登录 JWT。静态通道 + 设备绑定（按 `X-Device-Id` 关联最后登录用户）留作后续改造。
 - 客户端探测上报（`POST /api/reminders/probe` + `controllers/reminderProbeController.js`）：页面把原生桥有无、接口返回数量、闹钟接受数等布尔/计数 POST 回后端，由 logger 写入 `backend/logs/app-*.log`。服务端通道不依赖 WebView console 收集，适合排查「导出日志里没有 console 行」的场景；字段白名单过滤，token / 药品正文不会落盘。
