@@ -6,16 +6,26 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetch } = {}) {
+function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetch, cancelFail = false } = {}) {
   const store = new Map([['fh_token', 'test-token']]);
   const cancellations = [];
   const logs = [];
   const probes = [];
+  const intervals = [];
+  const listeners = {};
+  const document = {
+    visibilityState: 'hidden',
+    addEventListener(name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
+  };
   const testConsole = Object.create(console);
   testConsole.log = (...args) => logs.push(args.map(String).join(' '));
   const native = withNative ? {
     scheduleNotification(payload) { scheduled.push(JSON.parse(payload)); return true; },
-    cancelNotification(tag) { cancellations.push(tag); return true; },
+    cancelNotification(tag) {
+      cancellations.push(tag);
+      if (cancelFail) throw new Error('cancel failed');
+      return true;
+    },
   } : undefined;
   const sandbox = {
     window: { NativeBridge: native, API_BASE: '' },
@@ -29,7 +39,8 @@ function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetc
       if (scheduleFetch) return scheduleFetch(url, options);
       return { ok: true, json: async () => ({ notifications: plan }) };
     },
-    setInterval: () => 1,
+    document,
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
     clearInterval: () => {},
     setTimeout: () => 1,
     clearTimeout: () => {},
@@ -39,7 +50,10 @@ function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetc
   vm.createContext(sandbox);
   const code = fs.readFileSync(path.resolve(__dirname, '../../js/reminders.js'), 'utf8');
   vm.runInContext(code, sandbox, { filename: 'reminders.js' });
-  return { bridge: sandbox.window.ReminderBridge, scheduled, cancellations, store, logs, probes };
+  return {
+    bridge: sandbox.window.ReminderBridge, scheduled, cancellations, store, logs, probes, intervals,
+    document, listeners,
+  };
 }
 
 const future = Date.now() + 3600 * 1000;
@@ -66,15 +80,82 @@ test('登录时排未来闹钟，重复排程覆盖同一 tag 且不重复取消
   assert.equal(second.cancellations.length, 0, '仍需要的闹钟不应被取消');
 });
 
-test('用药删除后取消旧闹钟；已触发的通知不被误关', async () => {
-  const oldTag = 'med-9-2026-11-25-08_15';
+test('用药删除/停用后取消旧闹钟，包括已过 triggerAt 但仍残留的', async () => {
+  const futureTag = 'med-9-2026-11-25-08_15';
+  const staleTag = 'med-10-2026-12-13-19_00'; // 停药前排的旧闹钟，triggerAt 已过但系统尚未触发
   const { bridge, cancellations, store } = loadBridge({ plan: [] });
   store.set('fh_reminder_schedule', JSON.stringify([
-    { tag: oldTag, triggerAt: future },                 // 仍排着但计划已无 → 取消
-    { tag: 'med-8-2026-11-25-07_00', triggerAt: Date.now() - 1000 }, // 已触发 → 不动
+    { tag: futureTag, triggerAt: future },
+    { tag: staleTag, triggerAt: Date.now() - 3600 * 1000 },
   ]));
   await bridge.refreshSchedule();
-  assert.deepEqual(cancellations, [oldTag]);
+  assert.ok(cancellations.includes(futureTag), '未来的旧闹钟要取消');
+  assert.ok(cancellations.includes(staleTag), '已过 triggerAt 的残留闹钟也要取消');
+  assert.equal(store.get('fh_reminder_schedule'), '[]');
+});
+
+test('取消失败时保留缓存记录，下次刷新能重试取消', async () => {
+  const staleTag = 'med-11-2026-12-13-19_00';
+  const first = loadBridge({ plan: [], cancelFail: true });
+  first.store.set('fh_reminder_schedule', JSON.stringify([{ tag: staleTag, triggerAt: Date.now() - 1000 }]));
+  await first.bridge.refreshSchedule();
+  assert.deepEqual(first.cancellations, [staleTag]);
+  const keptAfterFail = JSON.parse(first.store.get('fh_reminder_schedule'));
+  assert.equal(keptAfterFail.length, 1, '取消失败的记录仍在缓存里');
+  assert.equal(keptAfterFail[0].tag, staleTag);
+
+  // 取消能力恢复后，同一 tag 会被再次尝试取消
+  const second = loadBridge({ plan: [] });
+  second.store.set('fh_reminder_schedule', first.store.get('fh_reminder_schedule'));
+  await second.bridge.refreshSchedule();
+  assert.deepEqual(second.cancellations, [staleTag]);
+  assert.equal(second.store.get('fh_reminder_schedule'), '[]');
+});
+
+test('退出登录取消失败时不清缓存，下次登录可重试', () => {
+  const { bridge, cancellations, store } = loadBridge({ cancelFail: true });
+  store.set('fh_reminder_schedule', JSON.stringify([{ tag: 'med-1-x', triggerAt: future }]));
+  bridge.clearSchedule();
+  assert.deepEqual(cancellations, ['med-1-x']);
+  const left = JSON.parse(store.get('fh_reminder_schedule'));
+  assert.equal(left.length, 1, '取消失败不能丢记录');
+  assert.equal(left[0].tag, 'med-1-x');
+});
+
+test('登录后启动定期重排定时器（原生桥场景），退出登录停掉', () => {
+  const { bridge, intervals } = loadBridge({});
+  bridge.start();
+  assert.equal(intervals.length, 2, '一个轮询 + 一个定期重排');
+  assert.equal(intervals[1].ms, bridge.scheduleRefreshMs);
+  bridge.stop();
+  assert.equal(bridge._scheduleTimer, null);
+});
+
+test('回到前台立刻补一次 due 轮询并按最新计划对账', async () => {
+  const staleTag = 'med-8-2026-11-25-07_00';
+  const { bridge, cancellations, store, document, listeners } = loadBridge({ plan: [] });
+  store.set('fh_reminder_schedule', JSON.stringify([{ tag: staleTag, triggerAt: Date.now() - 1000 }]));
+  bridge.start();
+  assert.equal((listeners.visibilitychange || []).length, 1, '应挂一次 visibilitychange 监听');
+  bridge.stop();
+  cancellations.length = 0;
+
+  document.visibilityState = 'visible';
+  (listeners.visibilitychange || []).forEach(fn => fn());
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  assert.ok(cancellations.includes(staleTag), '回到前台应把残留闹钟清掉');
+});
+
+test('切到后台的 visibilitychange 不做多余请求', () => {
+  const { bridge, listeners, probes } = loadBridge({ plan: [] });
+  bridge.start();
+  probes.length = 0;
+  bridge.check = () => { throw new Error('后台不应触发 check'); };
+  bridge.refreshSchedule = () => { throw new Error('后台不应触发对账'); };
+  Object.values(listeners).flat().forEach(fn => fn()); // visibilityState 仍为 hidden
+  assert.equal(probes.length, 0);
 });
 
 test('退出登录取消所有已排闹钟并清空缓存', () => {

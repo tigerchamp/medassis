@@ -104,7 +104,7 @@ npm test
 
 ### 方案一：本地闹钟排程（已实现，推荐）
 
-页面登录后用当前 token 拉 `/api/reminders/schedule?days=7`，把未来 7 天的服药时间通过 `NativeBridge.scheduleNotification` 排成 Android 本地通知。tag 为稳定 id，重复打开只会覆盖旧闹钟；新增 / 修改 / 结束 / 删除用药、退出登录都会自动重排或取消。闹钟由 Android AlarmManager 持有，App 退到后台甚至进程被回收后仍可触发；不依赖任何静态 token，通知按当前登录用户生成。
+页面登录后用当前 token 拉 `/api/reminders/schedule?days=7`，把未来 7 天的服药时间通过 `NativeBridge.scheduleNotification` 排成 Android 本地通知。tag 为稳定 id，重复打开只会覆盖旧闹钟；新增 / 修改 / 结束 / 删除用药、退出登录都会自动重排或取消。闹钟由 Android AlarmManager 持有，App 退到后台甚至进程被回收后仍可触发；不依赖任何静态 token，通知按当前登录用户生成。页面前台期间每 10 分钟还会按最新用药计划对账一次，清掉在别的设备上停用 / 改时间后残留的旧闹钟；取消失败的闹钟会留在本地记录里，下次刷新重试，不会变成永远关不掉的"幽灵提醒"。
 
 编辑器配置：
 
@@ -125,6 +125,13 @@ npm test
 ### 方案二：浏览器兜底轮询（前台生效）
 
 `js/reminders.js` 在登录后每分钟拉 `/api/reminders/due`，走 Web Notification polyfill 弹通知。只在页面存活 / App 前台时生效，无需额外原生配置；开启「特殊设置 → 通知 polyfill」即可。
+
+### 后台提醒为什么会被延迟
+
+WebView 被系统冻结时，页面里的 `setInterval` 不跑，`AlarmManager` 也可能被挂起；手机回到前台/用户重新打开界面时才补发 —— 表现就是「9 点的药 10 点才提醒」。所以：
+
+- `visibilitychange` 回到前台时立刻补一次 due 轮询 + 本地闹钟对账，不等下一分钟。
+- 要想后台准时触发，必须在系统设置里关掉该 App 的电池优化 / 允许后台运行（见方案一的编辑器配置第 3 条）。
 
 ### 方案三：原生静态通道 + 设备绑定（需改造服务端和 APK，留作后续）
 
