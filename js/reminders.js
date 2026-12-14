@@ -22,6 +22,8 @@ const ReminderBridge = {
     _nativeRetry: null,
     _nativeRetryCount: 0,
     _lastProbe: null,
+    scheduleRefreshMs: 10 * 60 * 1000,
+    _scheduleTimer: null,
 
     /**
      * 排程探测：同时打进 WebView console 和上报服务端日志（backend/logs/app-*.log）。
@@ -158,12 +160,23 @@ const ReminderBridge = {
             firstTriggerAt: futureItems.length ? futureItems[0].triggerAt : null,
         });
         const desired = new Set(plan.map(n => n.tag));
-        // 只取消「之前排过、现在不再需要」的未来闹钟。已触发的通知和闹钟共用 tag，
-        // 但它的 triggerAt 已过去、不在计划里，留给用户自己清掉，不要在这里误关。
-        const previous = this._readScheduleTags().filter(t => t && t.triggerAt > Date.now());
-        previous.forEach(item => {
-            if (!desired.has(item.tag) && typeof native.cancelNotification === 'function') {
-                try { native.cancelNotification(item.tag); } catch (e) { /* ignore */ }
+
+        // 以「本机排过的全部 tag」对账，而不是只看还没到点的那部分。
+        // 停药 / 改时间 / 换账号后，旧闹钟可能已过 triggerAt 却仍未触发（系统延迟、
+        // 前台服务被冻结）；只取消未来闹钟会把这些漏掉 —— 药停了还在响就是这么来的。
+        // 取消一个已经触发过的闹钟是空操作，所以过去的一并取消是安全的。
+        const tracked = new Map();
+        this._readScheduleTags().forEach(item => {
+            if (item && item.tag) tracked.set(item.tag, item.triggerAt || 0);
+        });
+        const canCancel = typeof native.cancelNotification === 'function';
+        tracked.forEach((_triggerAt, tag) => {
+            if (desired.has(tag) || !canCancel) return;
+            try {
+                native.cancelNotification(tag);
+                tracked.delete(tag);
+            } catch (e) {
+                // 取消失败必须留住记录：缓存一旦被覆盖，这个闹钟就再也取消不掉了
             }
         });
 
@@ -178,25 +191,45 @@ const ReminderBridge = {
                     tag: n.tag,
                 })) !== false;
             } catch (e) { /* 桥版本差异，静默跳过 */ }
-            if (ok) kept.push({ tag: n.tag, triggerAt: n.triggerAt });
+            if (ok) {
+                tracked.set(n.tag, n.triggerAt);
+                kept.push({ tag: n.tag, triggerAt: n.triggerAt });
+            }
         });
-        this._writeScheduleTags(kept);
-        this._trace('native_schedule_result', { requested: plan.length, accepted: kept.length, cancelAvailable: typeof native.cancelNotification === 'function' });
+        // 写回的是「本机仍可能存在的闹钟」，包括取消失败的和重排失败仍留在那里的，
+        // 下次刷新会重试。绝不能只写 kept —— 一次取消失败就会让旧闹钟永久失联。
+        const remaining = [...tracked.entries()].map(([tag, triggerAt]) => ({ tag, triggerAt }));
+        this._writeScheduleTags(remaining.slice(-500));
+        this._trace('native_schedule_result', {
+            requested: plan.length,
+            accepted: kept.length,
+            cancelAvailable: canCancel,
+            remaining: remaining.length,
+        });
     },
 
     /** 退出登录 / 切换用户时取消本机所有由本应用排的闹钟，避免把上一个用户的提醒留给下一个人 */
     clearSchedule() {
         const native = this._native();
         const items = this._readScheduleTags();
-        if (native && typeof native.cancelNotification === 'function') {
+        const canCancel = !!(native && typeof native.cancelNotification === 'function');
+        let cancelled = 0;
+        const remaining = [];
+        if (canCancel) {
             items.forEach(item => {
-                try { native.cancelNotification(item.tag); } catch (e) { /* ignore */ }
+                try { native.cancelNotification(item.tag); cancelled++; }
+                catch (e) { remaining.push(item); } // 取消失败留档，下次登录再试
             });
-            this._trace('schedule_cleared', { cancelled: items.length, cancelAvailable: true });
         } else {
-            this._trace('schedule_cleared', { cancelled: 0, cancelAvailable: false, nativeBridge: !!native });
+            remaining.push(...items);
         }
-        this._writeScheduleTags([]);
+        this._trace('schedule_cleared', {
+            cancelled,
+            cancelAvailable: canCancel,
+            nativeBridge: !!native,
+            remaining: remaining.length,
+        });
+        this._writeScheduleTags(remaining.slice(-500));
     },
 
     async check() {
@@ -241,11 +274,19 @@ const ReminderBridge = {
         this._running = true;
         this.check();
         this._timer = setInterval(() => this.check(), this.pollIntervalMs);
+        // 用药可能在别的设备 / 网页端被停用，本机闹钟不会因此自动更新。
+        // 定期按服务端最新计划对账一次，把残留的旧闹钟清掉。纯浏览器没有原生桥，
+        // 不必每 10 分钟空跑一次带退避重试的排程。
+        this._scheduleTimer = setInterval(() => {
+            if (this._native()) this.refreshSchedule();
+        }, this.scheduleRefreshMs);
     },
 
     stop() {
         if (this._timer) clearInterval(this._timer);
+        if (this._scheduleTimer) clearInterval(this._scheduleTimer);
         this._timer = null;
+        this._scheduleTimer = null;
         this._running = false;
     },
 

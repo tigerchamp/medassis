@@ -104,7 +104,7 @@ npm test
 
 ### 方案一：本地闹钟排程（已实现，推荐）
 
-页面登录后用当前 token 拉 `/api/reminders/schedule?days=7`，把未来 7 天的服药时间通过 `NativeBridge.scheduleNotification` 排成 Android 本地通知。tag 为稳定 id，重复打开只会覆盖旧闹钟；新增 / 修改 / 结束 / 删除用药、退出登录都会自动重排或取消。闹钟由 Android AlarmManager 持有，App 退到后台甚至进程被回收后仍可触发；不依赖任何静态 token，通知按当前登录用户生成。
+页面登录后用当前 token 拉 `/api/reminders/schedule?days=7`，把未来 7 天的服药时间通过 `NativeBridge.scheduleNotification` 排成 Android 本地通知。tag 为稳定 id，重复打开只会覆盖旧闹钟；新增 / 修改 / 结束 / 删除用药、退出登录都会自动重排或取消。闹钟由 Android AlarmManager 持有，App 退到后台甚至进程被回收后仍可触发；不依赖任何静态 token，通知按当前登录用户生成。页面前台期间每 10 分钟还会按最新用药计划对账一次，清掉在别的设备上停用 / 改时间后残留的旧闹钟；取消失败的闹钟会留在本地记录里，下次刷新重试，不会变成永远关不掉的"幽灵提醒"。
 
 编辑器配置：
 
