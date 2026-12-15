@@ -217,6 +217,20 @@
 
 > 点「结束」后的弹框交互（日历、默认值今天）只能手工验，见 M7-14。
 
+### 用药计划 · 每次剂量/每日次数必填（M4.2，`js/app.js` `validateMedDoseAndFreq`，Issue #36）
+
+| 编号 | 输入 | 期望 |
+|---|---|---|
+| M4.2-01 | 剂量 5、次数 2 | 通过 |
+| M4.2-02 ★ | 每次剂量留空 / 全空格 | 报错「请填写每次剂量」，不保存 |
+| M4.2-03 ★ | 每日次数留空 / 全空格 | 报错「请填写每日次数」，不保存 |
+| M4.2-04 | 剂量为 0 / 负数 / 非数字 | 报错，提示需大于 0 |
+| M4.2-05 | 次数为 0 / 5 / 1.5 / 非数字 | 报错，提示 1~4 的整数 |
+
+> 覆盖三个入口：「添加用药计划」页（`App.saveMed`）、「用药安排」页内联添加（`PageMedEdit.saveAdd`）、
+> 编辑用药计划（`PageMedEdit.saveEdit`），label 都带 `*`。
+> 处方 / OCR 处方弹框这两处本来就已把这两个字段设为必填（`ensureAllMeds` / `saveOcrMeds`），不在本次范围内。
+
 ### M3.1 · 长期用药保存的删除范围（`drugController` `deleteChronicSql`）
 
 | 编号 | 输入 | 期望 |
@@ -277,6 +291,7 @@
 | `css/style.css` | M7 手工用例 |
 | `js/app.js` `RememberCreds` / `js/pages.js` `PageLogin`（记住密码 / 自动登录 / 账号选择） | M1.1 全部 + M7-12 + M7-13 |
 | `js/pages.js` `PageMedEdit.endMed` / `js/app.js` `validateMedEndDate`（结束用药日期） | M4.1 全部 + M7-14 |
+| `js/app.js` `validateMedDoseAndFreq` / `js/pages.js` `PageAddMed` / `PageMedEdit`（每次剂量、每日次数必填） | M4.2 全部 + M7 用药计划相关 |
 | `backend/src/controllers/drugController.js` `saveChronicMeds`（长期用药保存） | M3.1 全部 + M5 全部 + M7-15 |
 | `js/pages.js` `PageElderDetail` / `PageChronicMeds`（成员档案里的长期用药入口） | M3.1 全部 + M7-15 |
 | `backend/src/controllers/drugController.js` `updateInventoryItem`（药品详情改有效期/余量） | M2.1 全部 + M7-11 |
@@ -313,6 +328,7 @@
 | `backend/test/familyAccess.test.js` | M1.2-01~06（成员编辑/删除权限判定，使用内存 fakePool，无需 DB） | 否 |
 | `backend/test/deleteElder.test.js` | M1.2-07~10（删除=转注册成员+解绑，数据迁移，无需 DB） | 否 |
 | `backend/test/addElder.test.js` | M1.2-11~17（添加成员的服务端校验 + `amFamilyAdmin` 口径，无需 DB） | 否 |
+| `backend/test/medDoseFreqRequired.test.js` | M4.2-01~05（剂量/次数必填校验 + 三个表单必填标记，无需 jsdom） | 否 |
 
 最近一次全量结果（2026-10-25）：**91 用例 / 91 通过 / 0 失败 / 0 跳过**（连了 MySQL 隧道，集成用例全跑）
 （此前 79 例 + 本次新增 M2.1 余量校验 6 例、M2.2 倒计时剩余天数 6 例）

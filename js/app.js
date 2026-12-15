@@ -1521,6 +1521,21 @@ function validateMedEndDate(endDate, startDate, today) {
     return '';
 }
 
+// ========== 用药计划「每次剂量 / 每日次数」必填（Issue #36） ==========
+// 两个字段都必须填：剂量空着算不出库存消耗，次数空着会被兜成 1 次/日，
+// 用户以为填了其实没存，所以添加和编辑都拦一道。返回 '' 表示通过。
+function validateMedDoseAndFreq(doseAmount, frequency) {
+    const doseStr = String(doseAmount == null ? '' : doseAmount).trim();
+    if (!doseStr) return '请填写每次剂量';
+    const dose = Number(doseStr);
+    if (!isFinite(dose) || dose <= 0) return '每次剂量需为大于 0 的数字';
+    const freqStr = String(frequency == null ? '' : frequency).trim();
+    if (!freqStr) return '请填写每日次数';
+    const freq = Number(freqStr);
+    if (!Number.isInteger(freq) || freq < 1 || freq > 4) return '每日次数需为 1~4 的整数';
+    return '';
+}
+
 // ========== 日历选择器组件 ==========
 // 用法：<input type="text" readonly onclick="CalendarPicker.attach(this)" placeholder="点击选择日期">
 // 限制范围：CalendarPicker.attach(this, {max:'today'}) 或 {max:'2030-12-31', min:'2020-01-01'}
@@ -3654,7 +3669,10 @@ const App = {
         const elderId = document.getElementById('medElderId').value;
         const name = document.getElementById('medName').value.trim();
         const drugCode = (document.getElementById('medDrugCode') || {}).value || '';
-        if (!name) { this.toast('请输入药品名称'); return; }
+        if (!name) { this._saving = false; this.toast('请输入药品名称'); return; }
+        // 每次剂量/每日次数必填（Issue #36）
+        const _doseErr = validateMedDoseAndFreq(document.getElementById('medDoseAmount')?.value, document.getElementById('medFreq')?.value);
+        if (_doseErr) { this._saving = false; this.toast(_doseErr); return; }
         // 保存前校验药品是否存在，不存在提示选择或新建（与医院逻辑一致）
         if (false === await DrugSuggest.ensure(document.getElementById('medName'))) return;
         // ensure 可能已回填 drugCode，重新读取
@@ -3668,8 +3686,7 @@ const App = {
                 dose: doseAmountVal ? `${doseAmountVal}${document.getElementById('medDoseUnit').value}` : undefined,
                 doseAmount: doseAmountVal ? parseFloat(doseAmountVal) : undefined,
                 doseUnit: doseAmountVal ? document.getElementById('medDoseUnit').value : undefined,
-                quantity: parseInt(document.getElementById('medQty').value) || 1,
-                frequency: parseInt(document.getElementById('medFreq').value) || 1,
+                frequency: parseInt(document.getElementById('medFreq').value, 10) || 1,
                 times,
                 startDate: document.getElementById('medStart').value || _todayLocal(),
                 note: document.getElementById('medNote').value,

@@ -239,6 +239,11 @@
 **关键约定**
 - `status`: `active` / `ended`。结束写 `end_date = CURDATE()`；恢复写 `end_date = NULL`。
 - `frequency` 是**每日次数（整数）**，`times` 是 JSON 时间数组（如 `["08:00","18:00"]`）。
+- **每次剂量、每日次数在「添加/编辑用药计划」里是必填项**（Issue #36）：
+  label 带 `*`，保存前统一走纯函数 `validateMedDoseAndFreq(doseAmount, frequency)`（空值 / 剂量≤0 / 次数非 1~4 整数都拦）。
+  三个入口都要调：`App.saveMed`（添加用药计划页）、`PageMedEdit.saveAdd`（用药安排页内联添加）、`PageMedEdit.saveEdit`（编辑）。
+  以前这两个字段留空会被 `parseInt(...) || 1` 兜成 1、剂量留空就整个不下发 `doseAmount`，用户以为填了其实没存。
+  处方（添加记录-处方 / OCR 处方弹框）本来就已必填，`ensureAllMeds` / `saveOcrMeds` 里那套别动。
 - **服药时间段的默认勾选不能按 `slots` 顺序取前 N 个**（`MedTimesUI.defaultKeys`）：
   1 次→早；**2 次→早 + 晚**；3 次→早/中/晚；4 次→全部。
   取前 N 个会把「一天两次」默认成 早/中（用户报的线上问题，2026-10-21 修）。
