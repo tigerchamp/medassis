@@ -8,7 +8,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <!-- 带版本号：前端是静态文件，手机浏览器/微信 webview 会长时间缓存，
          改完必须同步 +1，否则用户拿到的还是旧代码（表现为"改了没生效"） -->
-    <link rel="stylesheet" href="css/style.css?v=20261213a">
+    <link rel="stylesheet" href="css/style.css?v=20261215a">
 </head>
 <body>
 <div class="phone-frame" id="app">
@@ -34,9 +34,9 @@
     <div class="main-content" id="mainContent"></div>
     <div class="bottom-nav" id="bottomNav">
         <button class="nav-item active" data-page="home" onclick="App.switchPage('home')"><i class="fas fa-home"></i><span>首页</span></button>
-        <button class="nav-item" data-page="records" onclick="App.switchPage('records')"><i class="fas fa-notes-medical"></i><span>病历</span></button>
+        <button class="nav-item" data-page="records" onclick="App.switchPage('records')"><i class="fas fa-folder-open"></i><span>病历</span></button>
         <button class="nav-item camera-btn" onclick="App.startScan()"><i class="fas fa-camera"></i></button>
-        <button class="nav-item" data-page="pharmacy" onclick="App.switchPage('pharmacy')"><i class="fas fa-box"></i><span>药箱</span></button>
+        <button class="nav-item" data-page="pharmacy" onclick="App.switchPage('pharmacy')"><i class="fas fa-kit-medical"></i><span>药箱</span></button>
         <button class="nav-item" data-page="profile" onclick="App.switchPage('profile')"><i class="fas fa-user"></i><span>我的</span></button>
     </div>
     <div class="modal-overlay" id="modalOverlay" onclick="App.closeModal()">

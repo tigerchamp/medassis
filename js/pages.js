@@ -210,6 +210,86 @@ const PageLogin = {
     }
 };
 
+// ---------- 页内区块导航 ----------
+// 首页/病历页都是三个纵向堆叠的卡片，记录多时要一直往下翻。导航条固定在页面顶部，
+// 点一下直接滚到对应卡片；手动滑动时高亮跟着当前区块走。
+// 注意：切片/切换页面后导航所在的 DOM 会被整体替换，滚动监听必须挂在「容器」上，
+// 所以每次 bind 前先解绑上一次的监听，避免监听越积越多。
+const SectionNav = {
+    bar(id, items, extra) {
+        return `<div class="section-nav" id="${id}">
+            <div class="section-nav-chips">
+                ${items.map((it, i) => `<button class="section-nav-item${i === 0 ? ' active' : ''}" data-target="${it.target}" onclick="SectionNav.go('${id}','${it.target}')"><i class="fas ${it.icon}"></i><span>${it.label}</span></button>`).join('')}
+            </div>
+            ${extra || ''}
+        </div>`;
+    },
+
+    _container(nav) {
+        return nav.closest('.main-content') || document.getElementById('mainContent');
+    },
+
+    go(navId, targetId) {
+        const nav = document.getElementById(navId);
+        const el = document.getElementById(targetId);
+        if (!nav || !el) return;
+        const box = this._container(nav);
+        const offset = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - nav.offsetHeight - 6;
+        box.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
+        this._highlight(nav, targetId);
+    },
+
+    _highlight(nav, targetId) {
+        nav.querySelectorAll('.section-nav-item').forEach(b => {
+            b.classList.toggle('active', b.dataset.target === targetId);
+        });
+    },
+
+    bind(navId) {
+        const nav = document.getElementById(navId);
+        if (!nav) return;
+        this._unbind && this._unbind();
+        const box = this._container(nav);
+        const items = Array.from(nav.querySelectorAll('.section-nav-item'));
+        const sync = () => {
+            if (!items.length) return;
+            // 阈值取导航条高度：卡片顶部越过导航条下沿就算「已在看的区块」
+            const line = box.getBoundingClientRect().top + nav.offsetHeight + 24;
+            let current = items[0];
+            let lastReachable = null;
+            items.forEach(b => {
+                const el = document.getElementById(b.dataset.target);
+                if (!el) return;
+                lastReachable = b;
+                if (el.getBoundingClientRect().top <= line) current = b;
+            });
+            // 滚到底时最后一个区块可能永远顶不到阈值线，别让高亮卡在上一块。
+            // 只有在内容确实超出视口时才这样兜底，否则内容还没加载完就会误判成「已在最后一块」。
+            const scrollable = box.scrollHeight > box.clientHeight + 8;
+            if (scrollable && box.scrollTop + box.clientHeight >= box.scrollHeight - 4 && lastReachable) current = lastReachable;
+            this._highlight(nav, current.dataset.target);
+        };
+        let ticking = false;
+        const onScroll = () => {
+            if (ticking) return;
+            ticking = true;
+            requestAnimationFrame(() => { ticking = false; sync(); });
+        };
+        box.addEventListener('scroll', onScroll, { passive: true });
+        this._unbind = () => box.removeEventListener('scroll', onScroll);
+        this._sync = sync;
+        sync();
+    },
+
+    // 内容是异步加载的（列表回来后才撑开高度），加载完再刷一次高亮
+    refresh() {
+        if (this._sync) this._sync();
+    },
+
+    _unbind: null,
+    _sync: null,
+};
+
 // ---------- 首页 ----------
 const PageHome = {
     render() {
@@ -221,7 +301,12 @@ const PageHome = {
         const canModify = App._canModifyCurrent();
         this.loadContent(memberId);
         return `
-        <div class="card">
+        ${SectionNav.bar('homeSectionNav', [
+            { target: 'secMeds', icon: 'fa-pills', label: '用药安排' },
+            { target: 'homeRefill', icon: 'fa-calculator', label: '开药倒计时' },
+            { target: 'homeRecent', icon: 'fa-notes-medical', label: '最近病历' },
+        ])}
+        <div class="card" id="secMeds">
             <div class="card-title" style="display:flex;align-items:center;">
                 <span style="flex:1;"><i class="fas fa-pills"></i> 用药安排</span>
                 ${canModify ? `<button class="btn-outline" style="width:auto;padding:3px 10px;font-size:12px;margin-left:8px;" onclick="App.switchPage('medEdit')"><i class="fas fa-edit"></i> 编辑</button>` : ''}
@@ -231,6 +316,10 @@ const PageHome = {
         </div>
         <div id="homeRefill"></div>
         <div id="homeRecent"></div>`;
+    },
+
+    afterRender() {
+        SectionNav.bind('homeSectionNav');
     },
 
     async loadContent(memberId) {
@@ -294,7 +383,7 @@ const PageHome = {
                         return `<div class="time-group">
                             <div class="time-group-title"><span class="time-tag ${g.key}">${g.label} ${g.time}</span></div>
                             ${g.meds.map(m => `<div class="med-item">
-                                <span class="med-name" style="cursor:pointer;color:#2b7a78;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span>
+                                <span class="med-name" style="cursor:pointer;color:#1e293b;text-decoration:underline;text-decoration-color:#cbd5e1;text-underline-offset:3px;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span>
                                 <span class="med-usage">${doseText(m)}</span>
                             </div>`).join('')}
                         </div>`;
@@ -407,7 +496,7 @@ const PageHome = {
                     refillEl.innerHTML = `<div class="card">
                         <div class="card-title"><i class="fas fa-calculator"></i> 开药倒计时</div>
                         <p class="text-muted" style="text-align:center;padding:10px;font-size:13px;">
-                            尚未设置长期用药。<span style="color:#2b7a78;cursor:pointer;text-decoration:underline;" onclick="App.switchPage('chronicMeds')">去设置</span>
+                            尚未设置长期用药。<span style="color:#2563EB;cursor:pointer;text-decoration:underline;" onclick="App.switchPage('chronicMeds')">去设置</span>
                         </p>
                     </div>`;
                 } else {
@@ -416,17 +505,17 @@ const PageHome = {
                     // 每个药品独立显示：剩余天数、建议开药日、估算依据
                     const items = medStats.map(s => {
                         const warn = s.daysLeft <= 7 ? 'color:#dc2626;' : (s.daysLeft <= 14 ? 'color:#d97706;' : '');
-                        const badgeColor = s.daysLeft <= 7 ? '#fee2e2' : (s.daysLeft <= 14 ? '#fef3c7' : '#e0f2fe');
-                        const badgeText = s.daysLeft <= 7 ? '#991b1b' : (s.daysLeft <= 14 ? '#92400e' : '#075985');
+                        const badgeColor = s.daysLeft <= 7 ? '#fee2e2' : (s.daysLeft <= 14 ? '#fef3c7' : '#EFF6FF');
+                        const badgeText = s.daysLeft <= 7 ? '#991b1b' : (s.daysLeft <= 14 ? '#92400e' : '#1D4ED8');
                         const suggestDate = calcRefillDate(today, s.daysLeft);
                         return `<div style="padding:10px 0;border-bottom:1px solid #f1f5f9;">
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                                <span style="font-weight:600;color:#2b7a78;cursor:pointer;" onclick="App.viewDrugInfo('${s.name.replace(/'/g, "\\'")}','${(s.specification||'').replace(/'/g, "\\'")}','${(s.manufacturer||'').replace(/'/g, "\\'")}','${(s.drugCode||'').replace(/'/g, "\\'")}')">${s.name}</span>
+                                <span style="font-size:15px;font-weight:600;color:#1e293b;cursor:pointer;text-decoration:underline;text-decoration-color:#cbd5e1;text-underline-offset:3px;" onclick="App.viewDrugInfo('${s.name.replace(/'/g, "\\'")}','${(s.specification||'').replace(/'/g, "\\'")}','${(s.manufacturer||'').replace(/'/g, "\\'")}','${(s.drugCode||'').replace(/'/g, "\\'")}')">${s.name}</span>
                                 <span class="badge" style="background:${badgeColor};color:${badgeText};">剩余 ${s.daysLeft} 天</span>
                             </div>
                             <div style="margin-top:6px;">
                                 <div class="refill-date" style="margin:0;">
-                                    <span>建议开药日: ${suggestDate}</span>
+                                    <span style="color:#64748b;">建议开药日: <b style="color:#334155;font-weight:600;">${suggestDate}</b></span>
                                 </div>
                                 <div style="font-size:11px;color:#94a3b8;line-height:1.4;margin-top:4px;">
                                     <i class="fas fa-info-circle"></i> ${s.basis || '估算值'}
@@ -455,11 +544,11 @@ const PageHome = {
             const recentRecords = filteredRecords.slice(0, 3);
             
             if (recentRecords.length === 0) {
-                recentEl.innerHTML = `<div class="card"><div class="card-title"><i class="fas fa-notes-medical"></i> 最近病历 <span style="margin-left:auto;font-size:13px;color:#2b7a78;cursor:pointer;" onclick="App.switchPage('records')">更多 <i class="fas fa-chevron-right"></i></span></div><p class="text-muted" style="text-align:center;padding:12px;">暂无病历记录</p></div>`;
+                recentEl.innerHTML = `<div class="card"><div class="card-title"><i class="fas fa-notes-medical"></i> 最近病历 <span style="margin-left:auto;font-size:13px;color:#2563EB;cursor:pointer;" onclick="App.switchPage('records')">更多 <i class="fas fa-chevron-right"></i></span></div><p class="text-muted" style="text-align:center;padding:12px;">暂无病历记录</p></div>`;
             } else {
                 recentEl.innerHTML = `
                 <div class="card">
-                    <div class="card-title"><i class="fas fa-notes-medical"></i> 最近病历 <span style="margin-left:auto;font-size:13px;color:#2b7a78;cursor:pointer;" onclick="App.switchPage('records')">更多 <i class="fas fa-chevron-right"></i></span></div>
+                    <div class="card-title"><i class="fas fa-notes-medical"></i> 最近病历 <span style="margin-left:auto;font-size:13px;color:#2563EB;cursor:pointer;" onclick="App.switchPage('records')">更多 <i class="fas fa-chevron-right"></i></span></div>
                     ${recentRecords.map(r => `
                         <div class="record-item" onclick="App.viewRecord('${r.id}')">
                             ${r.type === '病历' ? `
@@ -481,34 +570,39 @@ const PageHome = {
         } catch (err) {
             console.error('加载最近病历失败:', err);
         }
+        // 三个区块是异步填进去的，内容撑开高度后重新对一次高亮
+        SectionNav.refresh();
     }
 };
 
 // ---------- 病历页 ----------
 const PageRecords = {
     render() {
-        const member = App.getCurrentMember();
         const memberId = App.state.currentMemberId;
         const canModify = App._canModifyCurrent();
         this.loadContent(memberId);
         return `
-        <div class="sub-header">
-            <button class="back-btn" onclick="App.switchPage('home')"><i class="fas fa-arrow-left"></i></button>
-            <h2>${member ? member.name + '的' : ''}病历</h2>
-            ${canModify ? `<button class="btn-outline" style="width:auto;padding:8px 16px;font-size:13px;margin-left:auto;" onclick="App.switchPage('addRecord')"><i class="fas fa-plus"></i> 添加</button>` : '<div style="margin-left:auto;"></div>'}
-        </div>
-        <div class="card">
+        ${SectionNav.bar('recordsSectionNav', [
+            { target: 'secRecords', icon: 'fa-notes-medical', label: '病历记录' },
+            { target: 'secReports', icon: 'fa-file-medical-alt', label: '报告记录' },
+            { target: 'secPrescriptions', icon: 'fa-prescription-bottle-medical', label: '处方记录' },
+        ], canModify ? `<button class="section-nav-add" onclick="App.switchPage('addRecord')"><i class="fas fa-plus"></i> 添加</button>` : '')}
+        <div class="card" id="secRecords">
             <div class="card-title"><i class="fas fa-notes-medical"></i> 病历记录</div>
             <div id="recordsList"><p class="text-muted" style="text-align:center;padding:20px;">加载中...</p></div>
         </div>
-        <div class="card">
+        <div class="card" id="secReports">
             <div class="card-title"><i class="fas fa-file-medical-alt"></i> 报告记录</div>
             <div id="reportsList"><p class="text-muted" style="text-align:center;padding:20px;">加载中...</p></div>
         </div>
-        <div class="card">
+        <div class="card" id="secPrescriptions">
             <div class="card-title"><i class="fas fa-prescription-bottle-medical"></i> 处方记录</div>
             <div id="prescriptionsList"><p class="text-muted" style="text-align:center;padding:20px;">加载中...</p></div>
         </div>`;
+    },
+
+    afterRender() {
+        SectionNav.bind('recordsSectionNav');
     },
 
     async loadContent(memberId) {
@@ -558,7 +652,7 @@ const PageRecords = {
                             <span class="record-no">${r.recordNo || ''}</span>
                             ${r.relatedRecordNo ? `<span class="record-no-link" onclick="event.stopPropagation();App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
                         </div>
-                        ${r.medications && r.medications.length > 0 ? r.medications.map(m => `<div class="med-item"><span class="med-name" style="cursor:pointer;color:#2b7a78;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span><span class="med-usage">${formatMedUsage(m)}</span></div>`).join('') : '<div class="sub">无药品明细</div>'}
+                        ${r.medications && r.medications.length > 0 ? r.medications.map(m => `<div class="med-item"><span class="med-name" style="cursor:pointer;color:#2563EB;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span><span class="med-usage">${formatMedUsage(m)}</span></div>`).join('') : '<div class="sub">无药品明细</div>'}
                     </div>`).join('');
             }
         } catch (err) {
@@ -569,6 +663,7 @@ const PageRecords = {
             if (reportsEl) reportsEl.innerHTML = '';
             if (prescriptionsEl) prescriptionsEl.innerHTML = '';
         }
+        SectionNav.refresh();
     }
 };
 
@@ -676,7 +771,7 @@ const PageRecordDetail = {
                     ? '<p class="text-muted" style="text-align:center;padding:10px;">暂无用药明细</p>'
                     : meds.map(m => `
                         <div class="med-item" style="padding:10px 0;border-bottom:1px solid #f1f5f9;">
-                            <span class="med-name" style="font-weight:600;color:#2b7a78;cursor:pointer;" onclick="App.viewDrugInfo('${(m.name||'').replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name || '未命名'}</span>
+                            <span class="med-name" style="font-weight:600;color:#2563EB;cursor:pointer;" onclick="App.viewDrugInfo('${(m.name||'').replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name || '未命名'}</span>
                             <span class="med-usage">${formatMedUsage({doseAmount: m.doseAmount, doseUnit: m.doseUnit, frequency: m.frequency})}</span>
                         </div>
                         ${m.specification ? `<div style="font-size:0.85em;color:#64748b;margin-bottom:6px;">规格: ${m.specification}</div>` : ''}
@@ -690,7 +785,7 @@ const PageRecordDetail = {
                 <div class="card">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
                         ${r.recordNo ? `<span class="record-no">${r.recordNo}</span>` : ''}
-                        ${r.relatedRecordNo ? `<span style="font-size:13px;color:#2b7a78;text-decoration:underline;cursor:pointer;" onclick="App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
+                        ${r.relatedRecordNo ? `<span style="font-size:13px;color:#2563EB;text-decoration:underline;cursor:pointer;" onclick="App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
                     </div>
                     <div style="font-size:18px;font-weight:700;margin-bottom:8px;">${r.diagnosis || '未填写'}</div>
                     <div class="text-muted">${r.hospital || ''} ${r.department ? '· ' + r.department : ''}${r.doctor ? ' · ' + r.doctor : ''}</div>
@@ -713,9 +808,9 @@ const PageRecordDetail = {
                         <div class="record-item" onclick="App.viewRecord('${rr.id}')">
                             <div class="title">${rr.recordNo || ''} · ${rr.type === '药方' ? '处方' : '检查报告'}</div>
                             ${rr.type === '药方' && rr.medications && rr.medications.length > 0
-                                ? rr.medications.map(m => `<div class="med-item" style="padding:4px 0;"><span class="med-name" style="cursor:pointer;color:#2b7a78;" onclick="App.viewDrugInfo('${(m.name||'').replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span><span class="med-usage">${formatMedUsage({doseAmount: m.doseAmount, doseUnit: m.doseUnit, frequency: m.frequency})}</span></div>`).join('') : ''}
+                                ? rr.medications.map(m => `<div class="med-item" style="padding:4px 0;"><span class="med-name" style="cursor:pointer;color:#2563EB;" onclick="App.viewDrugInfo('${(m.name||'').replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span><span class="med-usage">${formatMedUsage({doseAmount: m.doseAmount, doseUnit: m.doseUnit, frequency: m.frequency})}</span></div>`).join('') : ''}
                             ${rr.type === '检查报告' && rr.conclusion
-                                ? `<div class="sub" style="color:#2b7a78;">结论：${rr.conclusion.substring(0, 40)}${rr.conclusion.length > 40 ? '...' : ''}</div>` : ''}
+                                ? `<div class="sub" style="color:#2563EB;">结论：${rr.conclusion.substring(0, 40)}${rr.conclusion.length > 40 ? '...' : ''}</div>` : ''}
                         </div>`).join('')}
                 </div>`;
                 el.innerHTML = `
@@ -782,7 +877,7 @@ const PageRecordDetail = {
 
         App.openModal(`
         <div style="padding:20px;max-height:85vh;overflow-y:auto;">
-            <div style="font-size:18px;font-weight:700;margin-bottom:16px;"><i class="fas fa-edit" style="color:#2b7a78;"></i> 编辑${typeLabel}</div>
+            <div style="font-size:18px;font-weight:700;margin-bottom:16px;"><i class="fas fa-edit" style="color:#2563EB;"></i> 编辑${typeLabel}</div>
             <div class="form-group">
                 <label>${isReport ? '检查日期' : '就诊日期'}</label>
                 <input id="${dateId}" type="text" readonly value="${escAttr(r.visitDate)}" onclick="CalendarPicker.attach(this,{max:'today'})" placeholder="点击选择日期" style="background:#fff;">
@@ -928,14 +1023,14 @@ const PagePharmacy = {
             <div class="drug-icon"><i class="fas ${icon}"></i></div>
             <div class="drug-info" style="flex:1;min-width:0;">
                 <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
-                    <div class="dname" style="color:#2b7a78;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${textColor}">${d.name}</div>
+                    <div class="dname" style="color:#2563EB;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${textColor}">${d.name}</div>
                     <div class="qty" style="flex-shrink:0;width:50px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${textColor}">${qtySpecLine}</div>
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                     <div class="dexp">📅 过期: <span style="${dateColor}">${d.expiryDate || '未设置'}</span>${statusHtml}</div>
                     <div style="display:flex;gap:2px;flex-shrink:0;">
-                        <button style="background:none;border:none;color:#2b7a78;cursor:pointer;padding:2px 8px;" title="快速添加用药计划" onclick="event.stopPropagation();PagePharmacy.quickAddMedPlan('${d.name.replace(/'/g, "\\'")}',${d.drugCode ? `'${d.drugCode.replace(/'/g, "\\'")}'` : 'null'})"><i class="fas fa-calendar-check"></i></button>
-                        <button style="background:none;border:none;color:#2b7a78;cursor:pointer;padding:2px 8px;" title="快速添加库存" onclick="event.stopPropagation();PagePharmacy.quickAdd('${d.name.replace(/'/g, "\\'")}',${d.drugCode ? `'${d.drugCode.replace(/'/g, "\\'")}'` : 'null'},'${openId}')"><i class="fas fa-square-plus"></i></button>
+                        <button style="background:none;border:none;color:#2563EB;cursor:pointer;padding:2px 8px;" title="快速添加用药计划" onclick="event.stopPropagation();PagePharmacy.quickAddMedPlan('${d.name.replace(/'/g, "\\'")}',${d.drugCode ? `'${d.drugCode.replace(/'/g, "\\'")}'` : 'null'})"><i class="fas fa-calendar-check"></i></button>
+                        <button style="background:none;border:none;color:#2563EB;cursor:pointer;padding:2px 8px;" title="快速添加库存" onclick="event.stopPropagation();PagePharmacy.quickAdd('${d.name.replace(/'/g, "\\'")}',${d.drugCode ? `'${d.drugCode.replace(/'/g, "\\'")}'` : 'null'},'${openId}')"><i class="fas fa-square-plus"></i></button>
                         <button style="background:none;border:none;color:#b91c1c;cursor:pointer;padding:2px 8px;" title="删除" onclick="event.stopPropagation();App.deleteDrug('${d.id}')"><i class="fas fa-trash"></i></button>
                     </div>
                 </div>
@@ -972,7 +1067,7 @@ const PagePharmacy = {
                             const active = s === this._currentElder;
                             const label = s === '我的' ? `我的(${memberName})` : s;
                             return `<span onclick="PagePharmacy._selectElder('${s}')"
-                                style="padding:4px 12px;border-radius:16px;cursor:pointer;font-size:13px;white-space:nowrap;${active ? 'background:#2b7a78;color:#fff;' : 'background:#f1f5f9;color:#475569;'}">
+                                style="padding:4px 12px;border-radius:16px;cursor:pointer;font-size:13px;white-space:nowrap;${active ? 'background:#2563EB;color:#fff;' : 'background:#f1f5f9;color:#475569;'}">
                                 ${label}
                             </span>`;
                         }).join('')}
@@ -1002,7 +1097,7 @@ const PagePharmacy = {
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
                         ${stockOptions.map(s => {
                             const active = s === this._currentStock;
-                            let bg = active ? 'background:#2b7a78;color:#fff;' : 'background:#f1f5f9;color:#475569;';
+                            let bg = active ? 'background:#2563EB;color:#fff;' : 'background:#f1f5f9;color:#475569;';
                             if (s === '已过期' && active) bg = 'background:#dc2626;color:#fff;';
                             else if (s === '已过期' && !active) bg = 'background:#fee2e2;color:#dc2626;';
                             return `<span onclick="PagePharmacy._selectStock('${s}')"
@@ -1048,7 +1143,7 @@ const PagePharmacy = {
                             const count = c === '全部' ? stockFiltered.length : (catMap[c] || 0);
                             return `<span onclick="PagePharmacy._selectCat('${c.replace(/'/g, "\\'")}')"
                                 style="padding:4px 12px;border-radius:16px;cursor:pointer;font-size:13px;white-space:nowrap;
-                                ${active ? 'background:#2b7a78;color:#fff;' : 'background:#f1f5f9;color:#475569;'}">
+                                ${active ? 'background:#2563EB;color:#fff;' : 'background:#f1f5f9;color:#475569;'}">
                                 ${c} <span style="opacity:0.75;">(${count})</span>
                             </span>`;
                         }).join('')}
@@ -1090,7 +1185,7 @@ const PagePharmacy = {
             if (icon) {
                 if (hasFilter) {
                     icon.style.opacity = '1';
-                    icon.style.color = '#2b7a78';
+                    icon.style.color = '#2563EB';
                 } else {
                     icon.style.opacity = '0.4';
                     icon.style.color = '';
@@ -1147,7 +1242,7 @@ const PagePharmacy = {
         return `
         <div style="padding:20px;min-width:280px;">
             <div style="font-size:16px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px;">
-                <i class="fas fa-box" style="color:#2b7a78;"></i> 快速添加库存
+                <i class="fas fa-box" style="color:#2563EB;"></i> 快速添加库存
             </div>
             <div style="background:#f1f5f9;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:13px;color:#475569;">
                 药品：<strong>${name}</strong>
@@ -1225,17 +1320,17 @@ const PageProfile = {
         <div class="card">
             <div class="card-title"><i class="fas fa-cog"></i> 设置</div>
             <div style="cursor:pointer;display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid #f1f5f9;" onclick="App.switchPage('chronicMeds')">
-                <i class="fas fa-capsules" style="width:24px;color:#2b7a78;"></i>
+                <i class="fas fa-capsules" style="width:24px;color:#2563EB;"></i>
                 <div style="flex:1;"><div style="font-weight:600;">长期用药</div><div class="text-muted">从药箱选择长期服用的药品，首页开药提醒基于此</div></div>
                 <i class="fas fa-chevron-right" style="color:#94a3b8;"></i>
             </div>
             <div style="cursor:pointer;display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid #f1f5f9;" onclick="App.switchPage('profileEdit')">
-                <i class="fas fa-user-edit" style="width:24px;color:#2b7a78;"></i>
+                <i class="fas fa-user-edit" style="width:24px;color:#2563EB;"></i>
                 <div style="flex:1;"><div style="font-weight:600;">个人信息</div><div class="text-muted">修改性别、出生日期、血型等基本信息</div></div>
                 <i class="fas fa-chevron-right" style="color:#94a3b8;"></i>
             </div>
             <div style="cursor:pointer;display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid #f1f5f9;" onclick="App.switchPage('family')">
-                <i class="fas fa-users" style="width:24px;color:#2b7a78;"></i>
+                <i class="fas fa-users" style="width:24px;color:#2563EB;"></i>
                 <div style="flex:1;"><div style="font-weight:600;">家庭组管理</div><div class="text-muted">管理家庭组、邀请家人、授权管理</div></div>
                 <i class="fas fa-chevron-right" style="color:#94a3b8;"></i>
             </div>
@@ -1266,7 +1361,7 @@ const PageProfileEdit = {
             <div class="form-group"><label>出生日期 <span style="color:#e53e3e;">*</span></label>
                 <div style="display:flex;gap:8px;align-items:center;">
                     <input id="pe-birthDate" type="text" readonly onclick="CalendarPicker.attach(this,{max:'today'})" value="${e.birth_date ? formatDate(e.birth_date) : ''}" placeholder="点击选择出生日期" style="background:#fff;flex:1;" onchange="PageProfileEdit._updateAge()">
-                    <span id="pe-calcAge" style="font-size:12px;color:#2b7a78;"></span>
+                    <span id="pe-calcAge" style="font-size:12px;color:#2563EB;"></span>
                 </div>
             </div>
             <div class="form-group"><label>血型</label><select id="pe-blood">
@@ -1312,7 +1407,7 @@ const PageChronicMeds = {
         </div>
         <div class="card" style="margin-bottom:12px;">
             <div style="font-size:13px;color:#64748b;line-height:1.6;">
-                <i class="fas fa-info-circle" style="color:#2b7a78;"></i>
+                <i class="fas fa-info-circle" style="color:#2563EB;"></i>
                 ${canModify ? '勾选您长期服用的药品，首页的<b>开药倒计时</b>将基于这些药品的库存提醒。<br>保存时会自动同步<b>用药计划</b>：取消勾选会停止对应计划；新勾选的会自动为你建立一条「早上一次、每次 1 个单位剂量」的计划（用法用量未知，请到用药计划中核对修改）。' : '以下是当前成员的长期用药列表。'}
             </div>
         </div>
@@ -1341,14 +1436,14 @@ const PageChronicMeds = {
         const warnBadge = isExpired ? '<span class="badge" style="background:#fee2e2;color:#991b1b;margin-left:6px;">已过期</span>' :
             (isExpiring ? '<span class="badge" style="background:#fef3c7;color:#92400e;margin-left:6px;">即将过期</span>' : '');
         const checkboxAttrs = canModify
-            ? `<input type="checkbox" value="${d.id}" ${checked ? 'checked' : ''} onchange="PageChronicMeds._toggle('${d.id}', this.checked)" style="width:18px;height:18px;margin-top:4px;accent-color:#2b7a78;flex-shrink:0;">`
-            : `<input type="checkbox" value="${d.id}" ${checked ? 'checked' : ''} disabled style="width:18px;height:18px;margin-top:4px;accent-color:#2b7a78;flex-shrink:0;">`;
-        return `<label style="display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid #f1f5f9;${canModify ? 'cursor:pointer;' : 'cursor:default;'}user-select:none;${checked ? 'background:#f0fdfa;' : ''}">
+            ? `<input type="checkbox" value="${d.id}" ${checked ? 'checked' : ''} onchange="PageChronicMeds._toggle('${d.id}', this.checked)" style="width:18px;height:18px;margin-top:4px;accent-color:#2563EB;flex-shrink:0;">`
+            : `<input type="checkbox" value="${d.id}" ${checked ? 'checked' : ''} disabled style="width:18px;height:18px;margin-top:4px;accent-color:#2563EB;flex-shrink:0;">`;
+        return `<label style="display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid #f1f5f9;${canModify ? 'cursor:pointer;' : 'cursor:default;'}user-select:none;${checked ? 'background:#EFF6FF;' : ''}">
             ${checkboxAttrs}
             <div class="drug-icon" style="flex-shrink:0;"><i class="fas ${icon}"></i></div>
             <div style="flex:1;min-width:0;">
                 <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
-                    <span style="font-weight:600;color:#2b7a78;">${d.name}</span>${warnBadge}
+                    <span style="font-weight:600;color:#2563EB;">${d.name}</span>${warnBadge}
                     <span style="margin-left:auto;font-size:12px;background:#eef2f6;color:#475569;padding:1px 8px;border-radius:10px;">${cat}</span>
                 </div>
                 <div class="text-muted" style="font-size:13px;margin-top:3px;">
@@ -1449,11 +1544,11 @@ const PageMessages = {
         </div>
         <div class="card">
             <div style="display:flex;gap:14px;padding:14px 0;border-bottom:1px solid #f1f5f9;align-items:flex-start;">
-                <div style="font-size:22px;color:#2b7a78;width:36px;text-align:center;"><i class="fas fa-pills"></i></div>
+                <div style="font-size:22px;color:#2563EB;width:36px;text-align:center;"><i class="fas fa-pills"></i></div>
                 <div style="flex:1;"><div style="font-weight:600;">用药提醒</div><div class="text-muted">请按时服用药物</div><div style="font-size:12px;color:#94a3b8;">刚刚</div></div>
             </div>
             <div style="display:flex;gap:14px;padding:14px 0;align-items:flex-start;">
-                <div style="font-size:22px;color:#2b7a78;width:36px;text-align:center;"><i class="fas fa-file-medical"></i></div>
+                <div style="font-size:22px;color:#2563EB;width:36px;text-align:center;"><i class="fas fa-file-medical"></i></div>
                 <div style="flex:1;"><div style="font-weight:600;">健康提示</div><div class="text-muted">定期检查，关注健康指标变化</div><div style="font-size:12px;color:#94a3b8;">今天</div></div>
             </div>
         </div>`;
@@ -1473,13 +1568,13 @@ const PageFeedback = {
         <div class="sub-header">
             <button class="back-btn" onclick="App.goBack()"><i class="fas fa-arrow-left"></i></button>
             <h2>留言反馈</h2>
-            <span style="margin-left:auto;font-size:13px;color:#2b7a78;cursor:pointer;" onclick="App.switchPage('feedbackList')">
+            <span style="margin-left:auto;font-size:13px;color:#2563EB;cursor:pointer;" onclick="App.switchPage('feedbackList')">
                 <i class="fas fa-list"></i> 查看全部留言
             </span>
         </div>
         <div class="card">
             <div style="font-size:13px;color:#64748b;line-height:1.7;margin-bottom:14px;">
-                <i class="fas fa-info-circle" style="color:#2b7a78;"></i>
+                <i class="fas fa-info-circle" style="color:#2563EB;"></i>
                 欢迎留下 Bug 报告或使用建议。我们会认真对待每一条反馈。
             </div>
 
@@ -1487,7 +1582,7 @@ const PageFeedback = {
                 <label style="font-size:13px;color:#475569;font-weight:600;display:block;margin-bottom:6px;">当前页面（自动记录）</label>
                 <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;color:#64748b;font-size:13px;">
                     <i class="fas fa-map-marker-alt" style="color:#94a3b8;"></i>
-                    来自：<b style="color:#2b7a78;">${from.name || '未知'}</b>
+                    来自：<b style="color:#2563EB;">${from.name || '未知'}</b>
                     ${from.name !== '首页' && from.name ? `<span style="color:#94a3b8;margin-left:10px;">（提交时会一并记录）</span>` : ''}
                 </div>
             </div>
@@ -1580,7 +1675,7 @@ const PageFeedbackList = {
         <div class="sub-header">
             <button class="back-btn" onclick="App.switchPage('feedback')"><i class="fas fa-arrow-left"></i></button>
             <h2>留言列表</h2>
-            <span style="margin-left:auto;font-size:13px;color:#2b7a78;cursor:pointer;" onclick="App.switchPage('feedback')">
+            <span style="margin-left:auto;font-size:13px;color:#2563EB;cursor:pointer;" onclick="App.switchPage('feedback')">
                 <i class="fas fa-plus"></i> 我要留言
             </span>
         </div>
@@ -1594,7 +1689,7 @@ const PageFeedbackList = {
             const wrap = document.getElementById('fbListWrap');
             if (!wrap) return;
             if (list.length === 0) {
-                wrap.innerHTML = `<div class="card"><p class="text-muted" style="text-align:center;padding:20px;">还没有留言，<span style="color:#2b7a78;cursor:pointer;text-decoration:underline;" onclick="App.switchPage('feedback')">去写第一条</span></p></div>`;
+                wrap.innerHTML = `<div class="card"><p class="text-muted" style="text-align:center;padding:20px;">还没有留言，<span style="color:#2563EB;cursor:pointer;text-decoration:underline;" onclick="App.switchPage('feedback')">去写第一条</span></p></div>`;
                 return;
             }
             wrap.innerHTML = `<div class="card">
@@ -1603,11 +1698,11 @@ const PageFeedbackList = {
                 <div style="padding:12px 4px;border-bottom:1px solid #f1f5f9;${list.indexOf(f) === list.length - 1 ? 'border-bottom:none;' : ''}
                             cursor:pointer;display:flex;align-items:center;gap:10px;"
                      onclick="App.switchFeedbackDetail('${f.id}')">
-                    <div style="width:32px;height:32px;border-radius:50%;background:#def7f5;color:#2b7a78;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;">
+                    <div style="width:32px;height:32px;border-radius:50%;background:#DBEAFE;color:#2563EB;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;">
                         ${(f.user_name || '?').charAt(0)}
                     </div>
                     <div style="flex:1;min-width:0;">
-                        <div style="font-weight:600;font-size:14px;color:#2b7a78;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        <div style="font-weight:600;font-size:14px;color:#2563EB;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                             ${escHtml(f.title)}
                         </div>
                         <div style="font-size:11px;color:#94a3b8;margin-top:2px;">
@@ -1661,11 +1756,11 @@ const PageFeedbackDetail = {
         wrap.innerHTML = `
         <div class="card" id="fbDetailCard">
             <div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:10px;">
-                <div style="width:40px;height:40px;border-radius:50%;background:#def7f5;color:#2b7a78;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex-shrink:0;">
+                <div style="width:40px;height:40px;border-radius:50%;background:#DBEAFE;color:#2563EB;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex-shrink:0;">
                     ${(fb.user_name || '?').charAt(0)}
                 </div>
                 <div style="flex:1;min-width:0;">
-                    <div style="font-weight:600;font-size:15px;color:#2b7a78;">${escHtml(fb.title)}</div>
+                    <div style="font-weight:600;font-size:15px;color:#2563EB;">${escHtml(fb.title)}</div>
                     <div style="font-size:12px;color:#94a3b8;margin-top:3px;">
                         ${escHtml(fb.user_name || '匿名')} · ${formatDateTime(fb.created_at)}
                     </div>
@@ -1681,7 +1776,7 @@ const PageFeedbackDetail = {
                     <i class="fas fa-heart"></i> ${likedByMe ? '已点赞' : '点赞'} <span id="fbLikeCount">${likeCount}</span>
                 </button>
                 <div style="margin-left:auto;font-size:12px;color:#64748b;">
-                    <i class="fas fa-comment-dots"></i> 评价 <b style="color:#2b7a78;">${comments.length}</b> 条
+                    <i class="fas fa-comment-dots"></i> 评价 <b style="color:#2563EB;">${comments.length}</b> 条
                 </div>
             </div>
         </div>
@@ -1836,7 +1931,7 @@ const PageFamily = {
         <div id="authManagerOverlay" class="dialog-overlay" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:500;display:none;justify-content:center;align-items:center;border-radius:0;">
             <div class="dialog-box" style="background:#fff;border-radius:16px;padding:0;width:92%;max-width:500px;max-height:85vh;display:flex;flex-direction:column;overflow:hidden;">
                 <div style="padding:16px 20px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;">
-                    <div style="font-weight:700;font-size:16px;"><i class="fas fa-shield-alt" style="color:#2b7a78;"></i> 授权管理</div>
+                    <div style="font-weight:700;font-size:16px;"><i class="fas fa-shield-alt" style="color:#2563EB;"></i> 授权管理</div>
                     <div style="margin-left:auto;cursor:pointer;color:#94a3b8;font-size:18px;" onclick="PageFamily.closeAuthManager()">&times;</div>
                 </div>
                 <div style="padding:14px 20px;background:#eff6ff;border-bottom:1px solid #dbeafe;font-size:14px;color:#1e40af;">
@@ -1851,7 +1946,7 @@ const PageFamily = {
         <div id="addMemberOverlay" class="dialog-overlay" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:500;display:none;justify-content:center;align-items:center;border-radius:0;">
             <div class="dialog-box" style="background:#fff;border-radius:16px;padding:0;width:92%;max-width:480px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">
                 <div style="padding:16px 20px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;">
-                    <div style="font-weight:700;font-size:16px;"><i class="fas fa-user-plus" style="color:#2b7a78;"></i> 添加成员</div>
+                    <div style="font-weight:700;font-size:16px;"><i class="fas fa-user-plus" style="color:#2563EB;"></i> 添加成员</div>
                     <div style="margin-left:auto;cursor:pointer;color:#94a3b8;font-size:18px;" onclick="PageFamily.closeAddMember()">&times;</div>
                 </div>
                 <div style="padding:16px 20px;overflow-y:auto;flex:1;">
@@ -2212,7 +2307,7 @@ const PageAddMed = {
         <div class="sub-header">
             <button class="back-btn" onclick="App.goBack()"><i class="fas fa-arrow-left"></i></button>
             <h2>添加用药计划</h2>
-            <button style="background:none;border:none;cursor:pointer;font-size:20px;color:#2b7a78;margin-left:auto;padding:8px;" onclick="App.startScan('处方')" title="拍照识别"><i class="fas fa-camera"></i></button>
+            <button style="background:none;border:none;cursor:pointer;font-size:20px;color:#2563EB;margin-left:auto;padding:8px;" onclick="App.startScan('处方')" title="拍照识别"><i class="fas fa-camera"></i></button>
         </div>
         <div class="card">
             <div class="form-group"><label>关联成员 *</label><select id="medElderId">${memberOptions}</select></div>
@@ -2259,16 +2354,16 @@ const PageAddRecord = {
         <div class="sub-header">
             <button class="back-btn" onclick="App.goBack()"><i class="fas fa-arrow-left"></i></button>
             <h2>添加病历</h2>
-            <button style="background:none;border:none;cursor:pointer;font-size:20px;color:#2b7a78;margin-left:auto;padding:8px;" onclick="App.startScan()" title="拍照识别"><i class="fas fa-camera"></i></button>
+            <button style="background:none;border:none;cursor:pointer;font-size:20px;color:#2563EB;margin-left:auto;padding:8px;" onclick="App.startScan()" title="拍照识别"><i class="fas fa-camera"></i></button>
         </div>
         <div class="card">
-            <div class="form-group" style="background:#f0f7ff;border-radius:8px;padding:10px;border:1px dashed #2b7a78;position:relative;">
-                <label style="font-size:13px;color:#2b7a78;display:flex;align-items:center;gap:4px;"><i class="fas fa-paste"></i> 粘贴文本自动识别</label>
+            <div class="form-group" style="background:#f0f7ff;border-radius:8px;padding:10px;border:1px dashed #2563EB;position:relative;">
+                <label style="font-size:13px;color:#2563EB;display:flex;align-items:center;gap:4px;"><i class="fas fa-paste"></i> 粘贴文本自动识别</label>
                 <button type="button" onclick="PageAddRecord.showPasteFullscreen()" style="position:absolute;top:8px;right:8px;background:none;border:none;cursor:pointer;color:#94a3b8;font-size:14px;padding:4px;" title="全屏编辑"><i class="fas fa-expand"></i></button>
                 <textarea id="pasteRecognizeBox" placeholder="将病历/处方/检查报告的文字内容粘贴到此处，自动识别并填写表单字段" style="width:100%;min-height:50px;max-height:100px;font-size:13px;border:1px solid #ddd;border-radius:6px;padding:8px;box-sizing:border-box;" onpaste="PageAddRecord.onPasteRecognize(event)"></textarea>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
                     <span style="font-size:11px;color:#94a3b8;">自动识别类型，粘贴后自动填写</span>
-                    <button type="button" onclick="PageAddRecord.onPasteRecognize(null)" style="background:#2b7a78;color:#fff;border:none;border-radius:4px;padding:3px 10px;font-size:12px;cursor:pointer;">识别</button>
+                    <button type="button" onclick="PageAddRecord.onPasteRecognize(null)" style="background:#2563EB;color:#fff;border:none;border-radius:4px;padding:3px 10px;font-size:12px;cursor:pointer;">识别</button>
                 </div>
             </div>
             <div class="form-group"><label>关联成员 *</label><select id="recordElderId" onchange="PageAddRecord.onElderChange(this.value)">${memberOptions}</select></div>
@@ -2425,7 +2520,7 @@ const PageAddRecord = {
                         <tbody>
                             ${diffs.map(d => `
                                 <tr>
-                                    <td style="padding:8px 10px;border:1px solid #e9ecef;color:#2b7a78;font-weight:500;white-space:nowrap;">${d.label}</td>
+                                    <td style="padding:8px 10px;border:1px solid #e9ecef;color:#2563EB;font-weight:500;white-space:nowrap;">${d.label}</td>
                                     <td style="padding:8px 10px;border:1px solid #e9ecef;color:#333;word-break:break-all;max-width:140px;">${d.formVal}</td>
                                     <td style="padding:8px 10px;border:1px solid #e9ecef;color:#333;word-break:break-all;max-width:140px;">${d.recVal}</td>
                                 </tr>
@@ -2598,7 +2693,7 @@ const PageAddRecord = {
             <div style="position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)PageAddRecord.closePasteFullscreen()">
                 <div style="background:#fff;border-radius:12px;width:100%;max-width:820px;height:92vh;display:flex;flex-direction:column;overflow:hidden;">
                     <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #eee;">
-                        <span style="font-weight:600;"><i class="fas fa-paste" style="color:#2b7a78;margin-right:6px;"></i> 粘贴文本编辑</span>
+                        <span style="font-weight:600;"><i class="fas fa-paste" style="color:#2563EB;margin-right:6px;"></i> 粘贴文本编辑</span>
                         <button type="button" onclick="PageAddRecord.closePasteFullscreen(true)" style="background:none;border:none;font-size:18px;cursor:pointer;color:#666;line-height:1;" title="退出全屏"><i class="fas fa-compress"></i></button>
                     </div>
                     <textarea id="pasteFullscreenText" style="flex:1;width:100%;border:none;padding:16px;font-size:14px;line-height:1.7;white-space:pre-wrap;resize:none;outline:none;font-family:inherit;color:#333;" placeholder="粘贴或输入病历/处方/检查报告文本...">${this._escHtml(text)}</textarea>
@@ -2875,15 +2970,15 @@ const PageAddDrug = {
         <div class="sub-header">
             <button class="back-btn" onclick="App.goBack()"><i class="fas fa-arrow-left"></i></button>
             <h2>添加药品</h2>
-            <button style="background:none;border:none;cursor:pointer;font-size:20px;color:#2b7a78;margin-left:auto;padding:8px;" onclick="App.startScan('药品')" title="拍照识别"><i class="fas fa-camera"></i></button>
+            <button style="background:none;border:none;cursor:pointer;font-size:20px;color:#2563EB;margin-left:auto;padding:8px;" onclick="App.startScan('药品')" title="拍照识别"><i class="fas fa-camera"></i></button>
         </div>
         <div class="card">
-            <div class="form-group" style="background:#f0f7ff;border-radius:8px;padding:10px;border:1px dashed #2b7a78;position:relative;">
-                <label style="font-size:13px;color:#2b7a78;display:flex;align-items:center;gap:4px;"><i class="fas fa-paste"></i> 粘贴文本自动识别</label>
+            <div class="form-group" style="background:#f0f7ff;border-radius:8px;padding:10px;border:1px dashed #2563EB;position:relative;">
+                <label style="font-size:13px;color:#2563EB;display:flex;align-items:center;gap:4px;"><i class="fas fa-paste"></i> 粘贴文本自动识别</label>
                 <textarea id="drugPasteBox" placeholder="将药盒/说明书上的文字粘贴到此处，自动识别并填写药品字段" style="width:100%;min-height:50px;max-height:100px;font-size:13px;border:1px solid #ddd;border-radius:6px;padding:8px;box-sizing:border-box;" onpaste="PageAddDrug.onPasteRecognize(event)"></textarea>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
                     <span style="font-size:11px;color:#94a3b8;">自动识别药名、规格、厂商</span>
-                    <button type="button" onclick="PageAddDrug.onPasteRecognize(null)" style="background:#2b7a78;color:#fff;border:none;border-radius:4px;padding:3px 10px;font-size:12px;cursor:pointer;">识别</button>
+                    <button type="button" onclick="PageAddDrug.onPasteRecognize(null)" style="background:#2563EB;color:#fff;border:none;border-radius:4px;padding:3px 10px;font-size:12px;cursor:pointer;">识别</button>
                 </div>
             </div>
             <div class="form-group"><label>服药人 *</label><select id="drugElder">${elderOptions || '<option value="">请先添加家庭成员</option>'}</select></div>
@@ -3028,7 +3123,7 @@ const PageDrugDetail = {
             el.innerHTML = `
             <div class="card">
                 <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-                    <span style="font-size:1.4em;font-weight:700;color:#2b7a78;cursor:pointer;" onclick="App.viewDrugInfo('${(drug.name || '').replace(/'/g, "\\'")}','${(drug.specification || '').replace(/'/g, "\\'")}','${(drug.manufacturer || '').replace(/'/g, "\\'")}','${(drug.drugCode || '').replace(/'/g, "\\'")}')">${drug.name}</span>
+                    <span style="font-size:1.4em;font-weight:700;color:#2563EB;cursor:pointer;" onclick="App.viewDrugInfo('${(drug.name || '').replace(/'/g, "\\'")}','${(drug.specification || '').replace(/'/g, "\\'")}','${(drug.manufacturer || '').replace(/'/g, "\\'")}','${(drug.drugCode || '').replace(/'/g, "\\'")}')">${drug.name}</span>
                 </div>
                 ${specLine ? `<div class="text-muted" style="font-size:0.9em;margin-bottom:4px;">${specLine}</div>` : ''}
                 ${drug.manufacturer ? `<div class="text-muted" style="font-size:0.9em;margin-bottom:4px;">厂商: ${drug.manufacturer}</div>` : ''}
@@ -3062,7 +3157,7 @@ const PageDrugDetail = {
                                 <td style="padding:10px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${r.elderName || '-'}</td>
                                 <td style="padding:10px 8px;white-space:nowrap;">${r.quantity != null ? `${r.quantity}${r.quantityUnit || '盒'}` : '-'}</td>
                                 <td style="padding:10px 8px;white-space:nowrap;">${r.createdAt || '-'}</td>
-                                <td style="padding:10px 8px;text-align:center;">${r.recordNo && r.recordId ? `<a title="查看处方：${r.recordNo}" style="color:#2b7a78;cursor:pointer;" onclick="App.viewRecord('${r.recordId}')"><i class="fas fa-file-prescription"></i></a>` : ''}</td>
+                                <td style="padding:10px 8px;text-align:center;">${r.recordNo && r.recordId ? `<a title="查看处方：${r.recordNo}" style="color:#2563EB;cursor:pointer;" onclick="App.viewRecord('${r.recordId}')"><i class="fas fa-file-prescription"></i></a>` : ''}</td>
                             </tr>
                             <tr id="invtr_${r.id}" style="border-bottom:1px solid #f1f5f9;${rowStyle}">
                                 <td colspan="4" style="padding:6px 10px 10px 10px;max-width:0;">
@@ -3105,14 +3200,14 @@ const PageDrugDetail = {
             return `<div style="display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;font-size:0.9em;width:100%;box-sizing:border-box;">
                 <div style="display:flex;align-items:center;gap:6px;">
                     <span style="color:#64748b;white-space:nowrap;">余量</span>
-                    <input id="qty_${r.id}" type="number" min="0" step="0.001" value="${r.remainingQuantity}" style="width:56px;padding:4px 6px;border:1px solid #2b7a78;border-radius:4px;text-align:center;${bgStyle}">
+                    <input id="qty_${r.id}" type="number" min="0" step="0.001" value="${r.remainingQuantity}" style="width:56px;padding:4px 6px;border:1px solid #2563EB;border-radius:4px;text-align:center;${bgStyle}">
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                     <span style="color:#64748b;white-space:nowrap;">有效期</span>
-                    <input id="exp_${r.id}" type="text" readonly value="${r.expiryDate || ''}" onclick="CalendarPicker.attach(this)" placeholder="点击选择日期" style="min-width:0;max-width:150px;padding:4px 6px;border:1px solid #2b7a78;border-radius:4px;background:#fff;cursor:pointer;${bgStyle}">
+                    <input id="exp_${r.id}" type="text" readonly value="${r.expiryDate || ''}" onclick="CalendarPicker.attach(this)" placeholder="点击选择日期" style="min-width:0;max-width:150px;padding:4px 6px;border:1px solid #2563EB;border-radius:4px;background:#fff;cursor:pointer;${bgStyle}">
                 </div>
                 <div style="display:flex;gap:8px;margin-left:auto;">
-                    <button onclick="PageDrugDetail.saveRow('${r.id}')" style="background:#2b7a78;color:#fff;border:none;padding:5px 14px;border-radius:16px;cursor:pointer;font-size:0.82em;white-space:nowrap;">保存</button>
+                    <button onclick="PageDrugDetail.saveRow('${r.id}')" style="background:#2563EB;color:#fff;border:none;padding:5px 14px;border-radius:16px;cursor:pointer;font-size:0.82em;white-space:nowrap;">保存</button>
                     <button onclick="PageDrugDetail.cancelEdit('${r.id}')" style="background:#e2e8f0;color:#475569;border:none;padding:5px 14px;border-radius:16px;cursor:pointer;font-size:0.82em;white-space:nowrap;">取消</button>
                 </div>
             </div>`;
@@ -3186,7 +3281,7 @@ const PageDrugInfo = {
             <h2>药品说明书</h2>
             <div style="margin-left:auto;display:flex;gap:4px;">
                 <button class="btn-outline" style="width:auto;padding:4px 10px;font-size:12px;" onclick="PageDrugInfo.setFont('small')" id="fontSmall">小</button>
-                <button class="btn-outline" style="width:auto;padding:4px 10px;font-size:12px;background:#2b7a78;color:#fff;border-color:#2b7a78;" onclick="PageDrugInfo.setFont('medium')" id="fontMedium">中</button>
+                <button class="btn-outline" style="width:auto;padding:4px 10px;font-size:12px;background:#2563EB;color:#fff;border-color:#2563EB;" onclick="PageDrugInfo.setFont('medium')" id="fontMedium">中</button>
                 <button class="btn-outline" style="width:auto;padding:4px 10px;font-size:12px;" onclick="PageDrugInfo.setFont('large')" id="fontLarge">大</button>
             </div>
         </div>
@@ -3293,7 +3388,7 @@ const PageDrugInfo = {
         if (d.description) {
             const descLines = d.description.split('\n').filter(line => line.trim());
             if (descLines.length > 0) {
-                sections.push(`<div class="card"><div class="card-title" style="color:#2b7a78;"><i class="fas fa-file-alt"></i> 药品说明书</div><div style="white-space:pre-wrap;font-size:0.92em;line-height:1.9;">${descLines.join('\n')}</div></div>`);
+                sections.push(`<div class="card"><div class="card-title" style="color:#2563EB;"><i class="fas fa-file-alt"></i> 药品说明书</div><div style="white-space:pre-wrap;font-size:0.92em;line-height:1.9;">${descLines.join('\n')}</div></div>`);
             }
         }
         if (sections.length === 0) {
@@ -3318,9 +3413,9 @@ const PageDrugInfo = {
             const btn = document.getElementById('font' + s);
             if (btn) {
                 const active = s.toLowerCase() === size;
-                btn.style.background = active ? '#2b7a78' : '';
+                btn.style.background = active ? '#2563EB' : '';
                 btn.style.color = active ? '#fff' : '';
-                btn.style.borderColor = active ? '#2b7a78' : '';
+                btn.style.borderColor = active ? '#2563EB' : '';
             }
         });
     }
@@ -3379,7 +3474,7 @@ const PageElderDetail = {
             <div class="card">
                 <div class="card-title"><i class="fas fa-capsules"></i> 长期用药</div>
                 <div style="cursor:pointer;display:flex;align-items:center;gap:14px;padding:10px 0;" onclick="App.switchPage('chronicMeds')">
-                    <i class="fas fa-kit-medical" style="width:24px;color:#2b7a78;"></i>
+                    <i class="fas fa-kit-medical" style="width:24px;color:#2563EB;"></i>
                     <div style="flex:1;"><div style="font-weight:600;">${canModify ? '查看 / 编辑长期用药' : '查看长期用药'}</div><div class="text-muted">${canModify ? '从药箱选择长期服用的药品，首页开药提醒基于此' : '下面是该成员长期服用的药品，需对方授权后才能修改'}</div></div>
                     <i class="fas fa-chevron-right" style="color:#94a3b8;"></i>
                 </div>
@@ -3763,7 +3858,7 @@ const PageMedHistory = {
             // 月份选择器
             let html = `
             <div class="card" style="display:flex;align-items:center;gap:8px;padding:10px 14px;margin-bottom:8px;">
-                <i class="fas fa-calendar-alt" style="color:#2b7a78;"></i>
+                <i class="fas fa-calendar-alt" style="color:#2563EB;"></i>
                 <select id="histYear" style="border:1px solid #ddd;border-radius:6px;padding:4px 8px;font-size:14px;" onchange="PageMedHistory.onMonthChange()">`;
             years.forEach(y => { html += `<option value="${y}" ${y === year ? 'selected' : ''}>${y}年</option>`; });
             html += `</select>
@@ -3776,7 +3871,7 @@ const PageMedHistory = {
             // 标题
             const isActive = (year === curYear && month === now.getMonth() + 1);
             html += `<div class="card-title" style="margin:4px 0;font-size:15px;">
-                <i class="fas fa-pills" style="color:${isActive ? '#2b7a78' : '#94a3b8'};"></i>
+                <i class="fas fa-pills" style="color:${isActive ? '#2563EB' : '#94a3b8'};"></i>
                 ${year}年${month}月用药 (${monthMeds.length})
             </div>`;
 
