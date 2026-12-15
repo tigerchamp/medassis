@@ -2217,8 +2217,8 @@ const PageAddMed = {
         <div class="card">
             <div class="form-group"><label>关联成员 *</label><select id="medElderId">${memberOptions}</select></div>
             <div class="form-group"><label>药品名称 *</label><input id="medName" placeholder="输入名称或拼音首字母（如 SHP）" autocomplete="off" onclick="DrugSuggest.showSuggestions(this)" oninput="DrugSuggest.onInput(this,'medDrugCode',{})"><input type="hidden" id="medDrugCode"></div>
-            <div class="form-group"><label>每次剂量</label><div style="display:flex;gap:8px"><input id="medDoseAmount" type="number" step="1" min="0" placeholder="如 5" style="flex:2"><select id="medDoseUnit" style="flex:1"><option value="mg">mg</option><option value="g">g</option><option value="ml">ml</option><option value="μg">μg</option><option value="片">片</option><option value="粒">粒</option><option value="袋">袋</option><option value="支">支</option><option value="贴">贴</option></select></div></div>
-            <div class="form-group"><label>每日次数</label><input id="medFreq" type="number" step="1" min="1" max="4" value="1" oninput="MedTimesUI.render('med')"></div>
+            <div class="form-group"><label>每次剂量 *</label><div style="display:flex;gap:8px"><input id="medDoseAmount" type="number" step="1" min="0" placeholder="如 5" style="flex:2"><select id="medDoseUnit" style="flex:1"><option value="mg">mg</option><option value="g">g</option><option value="ml">ml</option><option value="μg">μg</option><option value="片">片</option><option value="粒">粒</option><option value="袋">袋</option><option value="支">支</option><option value="贴">贴</option></select></div></div>
+            <div class="form-group"><label>每日次数 *</label><input id="medFreq" type="number" step="1" min="1" max="4" value="1" oninput="MedTimesUI.render('med')"></div>
             <div class="form-group"><label>服用时间段</label><div id="medTimeSlots"></div></div>
             <div class="form-group"><label>开始日期</label><input id="medStart" type="text" readonly onclick="CalendarPicker.attach(this,{max:'today'})" placeholder="点击选择日期" style="background:#fff;"></div>
             <div class="form-group"><label>备注</label><textarea id="medNote" placeholder="服用注意事项"></textarea></div>
@@ -3494,8 +3494,8 @@ const PageMedEdit = {
         container.innerHTML = `
             <div style="font-weight:600;margin-bottom:10px;">为 ${escAttr(memberName)} 添加用药计划</div>
             <div class="form-group"><label class="form-label">药品名称 *</label><input class="form-input" id="${p}Name" placeholder="输入名称或拼音首字母" autocomplete="off" onclick="DrugSuggest.showSuggestions(this)" oninput="DrugSuggest.onInput(this,'${p}Code')"><input type="hidden" id="${p}Code"></div>
-            <div class="form-group"><label class="form-label">每次剂量</label><div style="display:flex;gap:8px;"><input class="form-input" id="${p}DoseAmount" type="number" step="1" min="0" placeholder="如 5" style="flex:2"><select id="${p}DoseUnit" style="flex:1"><option value="mg">mg</option><option value="g">g</option><option value="ml">ml</option><option value="μg">μg</option><option value="片">片</option><option value="粒">粒</option><option value="袋">袋</option><option value="支">支</option><option value="贴">贴</option></select></div></div>
-            <div class="form-group"><label class="form-label">每日次数</label><input class="form-input" id="${p}Freq" type="number" step="1" min="1" max="4" value="1" oninput="MedTimesUI.render('${p}')"></div>
+            <div class="form-group"><label class="form-label">每次剂量 *</label><div style="display:flex;gap:8px;"><input class="form-input" id="${p}DoseAmount" type="number" step="1" min="0" placeholder="如 5" style="flex:2"><select id="${p}DoseUnit" style="flex:1"><option value="mg">mg</option><option value="g">g</option><option value="ml">ml</option><option value="μg">μg</option><option value="片">片</option><option value="粒">粒</option><option value="袋">袋</option><option value="支">支</option><option value="贴">贴</option></select></div></div>
+            <div class="form-group"><label class="form-label">每日次数 *</label><input class="form-input" id="${p}Freq" type="number" step="1" min="1" max="4" value="1" oninput="MedTimesUI.render('${p}')"></div>
             <div class="form-group"><label class="form-label">服药时间</label><div id="${p}TimeSlots"></div></div>
             <div class="form-group"><label class="form-label">开始日期</label><input class="form-input" id="${p}Start" type="text" readonly onclick="CalendarPicker.attach(this,{max:'today'})" placeholder="点击选择日期" style="background:#fff;"></div>
             <div class="form-group"><label class="form-label">备注</label><input class="form-input" id="${p}Note" placeholder="如：餐后服用"></div>
@@ -3514,11 +3514,15 @@ const PageMedEdit = {
         const name = document.getElementById(p + 'Name')?.value?.trim();
         if (!name) { App.toast('请输入药品名称'); return; }
         if (!memberId) { App.toast('请先选择成员'); return; }
+        // 每次剂量/每日次数必填（Issue #36）
+        const doseAmountVal = document.getElementById(p + 'DoseAmount')?.value;
+        const freqRaw = document.getElementById(p + 'Freq')?.value;
+        const doseErr = validateMedDoseAndFreq(doseAmountVal, freqRaw);
+        if (doseErr) { App.toast(doseErr); return; }
         if (false === await DrugSuggest.ensure(document.getElementById(p + 'Name'))) return;
         const drugCode = document.getElementById(p + 'Code')?.value || undefined;
-        const doseAmountVal = document.getElementById(p + 'DoseAmount')?.value;
         const doseUnit = document.getElementById(p + 'DoseUnit')?.value;
-        const frequency = parseInt(document.getElementById(p + 'Freq')?.value) || 1;
+        const frequency = parseInt(freqRaw, 10);
         const times = MedTimesUI.getTimes(p);
         const startDate = document.getElementById(p + 'Start')?.value || _todayLocal();
         const note = document.getElementById(p + 'Note')?.value;
@@ -3570,8 +3574,8 @@ const PageMedEdit = {
             <div style="border-top:1px solid #eee;padding-top:10px;">
                 <div style="font-weight:600;margin-bottom:8px;">修改用药</div>
                 <div class="form-group"><label class="form-label">药品名称</label><input class="form-input" id="${p}Name" value="${escAttr(m.name || '')}" disabled style="background:#f5f5f5;color:#999;cursor:not-allowed;"><input type="hidden" id="${p}Code" value="${escAttr(m.drug_code || m.drugCode || '')}"></div>
-                <div class="form-group"><label class="form-label">每次剂量</label><div style="display:flex;gap:8px;"><input class="form-input" id="${p}DoseAmount" type="number" step="1" min="0" placeholder="如 5" style="flex:2" value="${m.doseAmount != null ? m.doseAmount : ''}"><select class="form-input" id="${p}DoseUnit" style="flex:1">${doseUnitOpts(m.doseUnit)}</select></div></div>
-                <div class="form-group"><label class="form-label">每日次数</label><input class="form-input" id="${p}Freq" type="number" step="1" min="1" max="4" value="${freq}" oninput="MedTimesUI.render('${p}')"></div>
+                <div class="form-group"><label class="form-label">每次剂量 *</label><div style="display:flex;gap:8px;"><input class="form-input" id="${p}DoseAmount" type="number" step="1" min="0" placeholder="如 5" style="flex:2" value="${m.doseAmount != null ? m.doseAmount : ''}"><select class="form-input" id="${p}DoseUnit" style="flex:1">${doseUnitOpts(m.doseUnit)}</select></div></div>
+                <div class="form-group"><label class="form-label">每日次数 *</label><input class="form-input" id="${p}Freq" type="number" step="1" min="1" max="4" value="${freq}" oninput="MedTimesUI.render('${p}')"></div>
                 <div class="form-group"><label class="form-label">服药时间</label><div id="${p}TimeSlots"></div></div>
                 <div class="form-group"><label class="form-label">备注</label><input class="form-input" id="${p}Note" value="${escAttr(m.note || '')}"></div>
                 <div style="display:flex;gap:8px;margin-top:8px;">
@@ -3605,6 +3609,9 @@ const PageMedEdit = {
         const drugCode = document.getElementById(p + 'Code')?.value;
 
         if (!name || !name.trim()) { App.toast('请输入药品名称'); return; }
+        // 每次剂量/每日次数必填（Issue #36）：先拦一道，别等保存成功才发现字段是空的
+        const doseErr = validateMedDoseAndFreq(doseAmount, frequency);
+        if (doseErr) { App.toast(doseErr); return; }
 
         try {
             // 保存历史：先获取旧用药，记录到历史
