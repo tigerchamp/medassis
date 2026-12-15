@@ -2521,7 +2521,7 @@ const App = {
                     <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #eee;">
                         <span style="font-weight:600;">识别原文</span>
                         <div>
-                            <button type="button" onclick="App.copyOcrText()" style="background:#2b7a78;color:#fff;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:13px;margin-right:8px;"><i class="fas fa-copy"></i> 复制全部</button>
+                            <button type="button" onclick="App.copyOcrText()" style="background:#2563EB;color:#fff;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:13px;margin-right:8px;"><i class="fas fa-copy"></i> 复制全部</button>
                             <button type="button" onclick="App.closeOcrTextFullscreen()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#666;line-height:1;"><i class="fas fa-times"></i></button>
                         </div>
                     </div>
@@ -2596,7 +2596,7 @@ const App = {
                     <span style="min-width:0;">${label.replace(/</g, '&lt;')}</span>${checked}</button>`;
             });
             html += '<div class="dropdown-divider"></div>';
-            html += `<button class="dropdown-item" onclick="App.switchPage('family');document.getElementById('familyDropdown').classList.remove('show');"><i class="fas fa-cog" style="color:#2b7a78;width:32px;text-align:center;"></i><span>家庭组管理</span></button>`;
+            html += `<button class="dropdown-item" onclick="App.switchPage('family');document.getElementById('familyDropdown').classList.remove('show');"><i class="fas fa-cog" style="color:#2563EB;width:32px;text-align:center;"></i><span>家庭组管理</span></button>`;
             dd.innerHTML = html;
             dd.classList.add('show');
         } catch (e) {
@@ -2765,7 +2765,7 @@ const App = {
         const ocrTextHtml = resp.text ? `
             <div class="form-group">
                 <label style="display:flex;align-items:center;justify-content:space-between;">识别原文（可参考手动核对）
-                    <button type="button" onclick="App.showOcrTextFullscreen()" style="background:none;border:none;color:#2b7a78;cursor:pointer;font-size:13px;padding:2px 6px;" title="全屏查看"><i class="fas fa-expand"></i> 全屏</button>
+                    <button type="button" onclick="App.showOcrTextFullscreen()" style="background:none;border:none;color:#2563EB;cursor:pointer;font-size:13px;padding:2px 6px;" title="全屏查看"><i class="fas fa-expand"></i> 全屏</button>
                 </label>
                 <textarea id="ocrRawText" readonly style="background:#f5f5f5;font-size:13px;min-height:50px;max-height:120px;white-space:pre-wrap;">${this._escAttr(resp.text)}</textarea>
             </div>` : '';
@@ -3103,7 +3103,7 @@ const App = {
                     <div style="font-size:14px;color:#333;margin-bottom:20px;line-height:1.6;">${msgHtml}</div>
                     <div style="display:flex;gap:10px;">
                         <button id="confirmNew" style="flex:1;padding:10px;border:1px solid #ddd;border-radius:8px;background:#fff;cursor:pointer;font-size:14px;">否，新建</button>
-                        <button id="confirmLink" style="flex:1;padding:10px;border:none;border-radius:8px;background:#2b7a78;color:#fff;cursor:pointer;font-size:14px;">是，关联</button>
+                        <button id="confirmLink" style="flex:1;padding:10px;border:none;border-radius:8px;background:#2563EB;color:#fff;cursor:pointer;font-size:14px;">是，关联</button>
                     </div>
                 </div>`;
             document.body.appendChild(overlay);

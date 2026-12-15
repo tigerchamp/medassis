@@ -274,7 +274,7 @@
 | `backend/src/config/env.js` / `.env.example` / 新增第三方配置 | M10 全部 |
 | `js/app.js` 自动关联病历 / `js/pages.js` 粘贴识别 | M8 全部 + M7-09 |
 | `recordController.js` | M8 全部 |
-| `css/style.css` | M7 手工用例 |
+| `css/style.css` / `js/pages.js` `SectionNav` / `index.html` 底部导航图标 | M7 手工用例 + M13 全部 |
 | `js/app.js` `RememberCreds` / `js/pages.js` `PageLogin`（记住密码 / 自动登录 / 账号选择） | M1.1 全部 + M7-12 + M7-13 |
 | `js/pages.js` `PageMedEdit.endMed` / `js/app.js` `validateMedEndDate`（结束用药日期） | M4.1 全部 + M7-14 |
 | `backend/src/controllers/drugController.js` `saveChronicMeds`（长期用药保存） | M3.1 全部 + M5 全部 + M7-15 |
@@ -519,3 +519,14 @@
     **期望**：**看不到**「添加成员」按钮，该成员行也**没有**「移出」按钮；直接调接口得 403
     - 对应实现：`GET /api/elders` 下发 `amFamilyAdmin`（取本家庭组角色），前端只用它判断，不再看 `App.state.user.role`
 
+### M13 视觉主题 / 页内区块导航（Issue #6）
+
+| 编号 | 场景 | 期望 |
+|---|---|---|
+| M13-01 | 任意页面 | 主题为「医疗信任蓝」（#2563EB / #EFF6FF 系）；不再出现青绿 #2b7a78 |
+| M13-02 | 首页 | 顶部有常驻「用药安排 / 开药倒计时 / 最近病历」导航；点击直接滚到对应卡片 |
+| M13-03 | 首页向下滑动 | 导航高亮跟着当前区块走；滚到底时高亮最后一块 |
+| M13-04 | 病历页 | 顶部同样的导航（病历 / 报告 / 处方）+ 右侧「添加」按钮；不再有「妈妈的病历」标题行 |
+| M13-05 | 首页 ↔ 病历页来回切换 | 高亮回到第一块；滚动不卡顿（监听没有重复叠加） |
+| M13-06 | 底部导航 | 「药箱」用的是 `fa-kit-medical`（与家庭药箱卡片一致），「病历」不再用医疗十字图标 |
+| M13-07 | 列表内容还没加载完 | 高亮停在第一块，不会因为「暂无内容」误点亮最后一块 |
