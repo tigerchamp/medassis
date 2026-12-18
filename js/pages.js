@@ -461,6 +461,7 @@ const PageHome = {
 
                     const startDt = m.startDate ? parseLocal(m.startDate) : parseLocal(m.createdAt);
                     startDt.setHours(0, 0, 0, 0);
+                    const daysUsed = Math.max(0, Math.floor((todayTs - startDt.getTime()) / DAY_MS));
 
                     let daysLeft, totalDays;
                     let basis;
@@ -474,15 +475,24 @@ const PageHome = {
                         const inv = invByName.get(m.name);
                         const unitCap = (inv && inv.unitCapacity) ? inv.unitCapacity : null;
                         const unitCapUnit = (inv && inv.unitCapacityUnit) ? inv.unitCapacityUnit : '片';
-                        let qty = (m.quantity != null) ? m.quantity : (inv ? inv.quantity : 1);
+                        // m.quantity 是开药时写入的初始盒数（用药计划没有「当前余量」字段，永不随消耗变化）
+                        const initialQty = (m.quantity != null) ? m.quantity : (inv ? inv.quantity : 1);
+                        let qty = initialQty;
                         if (elderId && inv && Array.isArray(inv.byElder)) {
                             const hit = inv.byElder.find(b => b.elderId === elderId);
-                            if (hit) qty = hit.quantity;
+                            if (hit) qty = hit.quantity; // 药箱聚合余量：autoConsume 会扣它
                         }
                         const packDays = calcPackDays(unitCap, perDayPills);
-                        totalDays = Math.max(1, qty * packDays);
-                        // 余量是当前剩余库存，直接换算可用天数（见 calcRefillDays，不要再减 daysUsed）
-                        daysLeft = calcRefillDays(qty, packDays);
+                        totalDays = Math.max(1, initialQty * packDays);
+                        // ★ 回退分支必须保证天数逐日递减（ISSUE #18 复现）：
+                        // 192c1a4 删掉 daysUsed 后天数恒等于 qty×packDays。而回退分支的余量
+                        // 要么取用药计划的静态快照（autoConsume 不扣），要么取无单位容量的药
+                        // （autoConsume 直接跳过），两种情况下都永远不会变小 → 天数卡住、日期天天涨。
+                        // 时间口径按「初始盒数 - 已用天数」逐日递减；若库存已被消耗到低于初始值，
+                        // 两口径取小避免重复扣减；若库存比初始多（补过药），则信实时库存。
+                        daysLeft = qty > initialQty
+                            ? calcRefillDays(qty, packDays)
+                            : Math.min(calcRefillDays(qty, packDays), Math.max(0, totalDays - daysUsed));
                         basis = unitCap
                             ? `按每日 ${timesLen} 次 × 每次 ${doseEach}${m.doseUnit || unitCapUnit} · 每盒 ${unitCap}${unitCapUnit} 估算`
                             : `按每盒约 ${packDays} 天 · 每日 ${timesLen} 次估算`;
