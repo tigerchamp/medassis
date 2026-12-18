@@ -65,9 +65,9 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .section-nav-chips::-webkit-scrollbar{display:none}
 .section-nav-item{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;padding:7px 14px;border-radius:40px;border:none;background:#eef2f7;color:#475569;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer;transition:background .2s,color .2s;white-space:nowrap}
 .section-nav-item i{font-size:13px}
-.section-nav-item.active{background:#2563EB;color:#fff;box-shadow:0 4px 10px rgba(37,99,235,.28)}
+.section-nav-item.active{background:#EFF6FF;color:#2563EB;border:1px solid #2563EB}
 .section-nav-item:active{transform:scale(.97)}
-.section-nav-add{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;padding:7px 14px;border-radius:40px;border:none;background:#2563EB;color:#fff;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer;box-shadow:0 4px 10px rgba(37,99,235,.28)}
+.section-nav-add{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;padding:7px 14px;border-radius:8px;border:1.5px solid #2563EB;background:transparent;color:#2563EB;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer}
 .section-nav-add i{font-size:12px}
 .section-nav-add:active{transform:scale(.97)}
 .main-content{flex:1;overflow-y:auto;padding:5px 10px 5px;background:#f8fafd;scroll-behavior:smooth}
@@ -80,13 +80,17 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 /* 标题行里的辅助说明（如「基于长期用药」）压低字号字重，别跟标题抢层级 */
 .card-title .text-muted{font-size:12px;font-weight:400;color:#64748b}
 .badge{background:#e2e8f0;padding:4px 12px;border-radius:50px;font-size:12px;font-weight:600;color:#334155}
-.btn-primary{background:#2563EB;color:#fff;border:none;padding:14px 22px;border-radius:60px;font-weight:600;font-size:16px;width:100%;box-shadow:0 6px 14px rgba(37,99,235,.18);cursor:pointer;transition:.15s;font-family:inherit}
-.btn-primary:active{transform:scale(.97);background:#1D4ED8}
-.btn-outline{background:transparent;border:2px solid #2563EB;color:#2563EB;padding:12px 20px;border-radius:60px;font-weight:600;font-size:16px;width:100%;cursor:pointer;transition:.15s;font-family:inherit}
-.btn-outline:active{background:#EFF6FF}
-.btn-danger{background:#b91c1c;color:#fff;border:none;padding:14px 22px;border-radius:60px;font-weight:600;font-size:16px;width:100%;cursor:pointer;font-family:inherit}
-.btn-secondary{background:#e2e8f0;color:#334155;border:none;padding:14px 22px;border-radius:60px;font-weight:600;font-size:16px;width:100%;cursor:pointer;transition:.15s;font-family:inherit}
-.btn-secondary:active{transform:scale(.97);background:#cbd5e1}
+/* 全站按钮统一线框风格：透明底 + 1.5px 描边 + 统一内边距/高度。
+   行内 style 的 padding/字号由末尾覆盖块兜底，避免药箱页按钮比别页高一截。 */
+.btn-primary,.btn-outline,.btn-danger,.btn-secondary{
+  background:transparent;border:1.5px solid #2563EB;color:#2563EB;
+  padding:6px 14px;border-radius:8px;font-size:13px;font-weight:600;
+  line-height:1.4;width:100%;cursor:pointer;font-family:inherit;
+  transition:transform .1s;box-sizing:border-box;
+}
+.btn-primary:active,.btn-outline:active,.btn-danger:active,.btn-secondary:active{transform:scale(.98)}
+.btn-danger{border-color:#dc2626;color:#dc2626}
+.btn-secondary{border-color:#94a3b8;color:#475569}
 .flex{display:flex;gap:10px;align-items:center}
 .text-muted{color:#64748b;font-size:14px}
 .med-schedule-item{display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid #f1f5f9}
@@ -136,14 +140,14 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .med-edit-time .text-muted{color:#94a3b8}
 .med-edit-date{font-size:13px;color:#64748b;white-space:nowrap;flex-shrink:0;text-align:right}
 .med-edit-actions{display:flex;gap:10px;justify-content:flex-end}
-.med-edit-btn{border:none;padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s;font-family:inherit;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;flex-shrink:0}
+.med-edit-btn{background:transparent;border:1.5px solid #2563EB;color:#2563EB;padding:6px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;flex-shrink:0}
 .med-edit-btn i{font-size:12px}
-.med-edit-btn.btn-edit{background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe}
-.med-edit-btn.btn-edit:hover{background:#dbeafe}
-.med-edit-btn.btn-end{background:#fffbeb;color:#d97706;border:1px solid #fde68a}
-.med-edit-btn.btn-end:hover{background:#fef3c7}
-.med-edit-btn.btn-delete{background:#fef2f2;color:#dc2626;border:1px solid #fecaca}
-.med-edit-btn.btn-delete:hover{background:#fee2e2}
+.med-edit-btn.btn-edit{border-color:#2563EB;color:#2563EB}
+.med-edit-btn.btn-edit:hover{border-color:#1D4ED8;color:#1D4ED8}
+.med-edit-btn.btn-end{border-color:#d97706;color:#d97706}
+.med-edit-btn.btn-end:hover{border-color:#b45309;color:#b45309}
+.med-edit-btn.btn-delete{border-color:#dc2626;color:#dc2626}
+.med-edit-btn.btn-delete:hover{border-color:#b91c1c;color:#b91c1c}
 .drug-item{display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid #f1f5f9}
 .drug-item:last-child{border-bottom:none}
 .drug-icon{font-size:24px;color:#2563EB;width:40px;text-align:center}
@@ -177,7 +181,7 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .scan-option:hover{background:#eef2f6}
 .scan-option i{font-size:24px;color:#2563EB;width:36px;text-align:center}
 .scan-option .desc{font-size:13px;color:#64748b;margin-top:2px}
-.scan-cancel{margin-top:12px;background:#f1f5f9;color:#64748b;border:none;padding:14px;border-radius:60px;font-weight:600;font-size:16px;width:100%;cursor:pointer;font-family:inherit}
+.scan-cancel{margin-top:12px;background:transparent;color:#64748b;border:1.5px solid #94a3b8;border-radius:8px;padding:10px;font-weight:600;font-size:13px;width:100%;cursor:pointer;font-family:inherit}
 .modal-overlay{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:300;display:none;justify-content:center;align-items:center;border-radius:40px;overflow:hidden}
 .modal-overlay.show{display:flex}
 .modal-content{background:#fff;border-radius:30px;padding:24px;width:90%;max-width:380px;max-height:80vh;overflow-y:auto}
@@ -208,11 +212,11 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .dialog-select-item i{color:#2563EB;flex-shrink:0}
 .dialog-input:focus{border-color:#2563EB}
 .dialog-actions{display:flex;gap:12px}
-.dialog-btn{flex:1;padding:10px 0;border:none;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;transition:all .2s;font-family:inherit}
-.dialog-btn-cancel{background:#f1f5f9;color:#64748b}
-.dialog-btn-cancel:hover{background:#e2e8f0}
-.dialog-btn-ok{background:#2563EB;color:#fff}
-.dialog-btn-ok:hover{background:#1D4ED8}
+.dialog-btn{flex:1;padding:10px 0;border:1.5px solid #2563EB;border-radius:8px;background:transparent;color:#2563EB;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+.dialog-btn-cancel{border-color:#94a3b8;color:#64748b}
+.dialog-btn-cancel:hover{border-color:#64748b;color:#475569}
+.dialog-btn-ok{border-color:#2563EB;color:#2563EB}
+.dialog-btn-ok:hover{border-color:#1D4ED8;color:#1D4ED8}
 .form-group{margin-bottom:16px}
 .form-group label{display:block;font-size:14px;font-weight:500;color:#1e293b;margin-bottom:6px}
 .form-group input,.form-group select,.form-group textarea{width:100%;padding:12px 16px;border:1px solid #e2e8f0;border-radius:12px;font-size:16px;font-family:inherit;outline:none;transition:border-color .2s}
@@ -242,8 +246,8 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .med-block-header .med-remove{flex-shrink:0;width:26px;height:26px;border-radius:50%;background:#fee2e2;color:#b91c1c;border:none;font-size:15px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .med-block-header .med-remove:hover{background:#fecaca}
 .med-block-content{padding:12px}
-.add-next-btn{width:100%;margin-top:4px;padding:10px;border:1.5px dashed #2563EB;background:#EFF6FF;color:#2563EB;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;transition:background .15s}
-.add-next-btn:hover{background:#DBEAFE}
+.add-next-btn{width:100%;margin-top:4px;padding:10px;border:1.5px dashed #2563EB;background:transparent;color:#2563EB;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+.add-next-btn:hover{border-color:#1D4ED8;color:#1D4ED8}
 .hosp-suggest{display:none;position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.1);max-height:260px;overflow-y:auto;z-index:50;margin-top:4px}
 .hosp-suggest-item{padding:10px 14px;cursor:pointer;border-bottom:1px solid #f1f5f9}
 .hosp-suggest-item:last-child{border-bottom:none}
@@ -287,8 +291,8 @@ input:disabled,select:disabled,textarea:disabled{background:#f1f5f9;color:#64748
 .login-form .form-group{margin-bottom:14px}
 .login-form input{width:100%;padding:14px 16px;border:1px solid #e2e8f0;border-radius:14px;font-size:16px;outline:none}
 .login-form input:focus{border-color:#2563EB}
-.login-btn{width:100%;padding:16px;background:#2563EB;color:#fff;border:none;border-radius:60px;font-size:16px;font-weight:600;cursor:pointer;font-family:inherit;margin-top:8px}
-.login-btn:active{background:#1D4ED8}
+.login-btn{width:100%;padding:10px;background:transparent;color:#2563EB;border:1.5px solid #2563EB;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;margin-top:8px}
+.login-btn:active{border-color:#1D4ED8;color:#1D4ED8}
 .login-remember{display:flex;align-items:center;gap:8px;margin:2px 0 0;color:#64748b;font-size:14px;user-select:none}
 .login-remember input[type=checkbox]{width:18px;height:18px;accent-color:#2563EB;margin:0}
 .login-accounts{margin-top:18px;border-top:1px solid #eef2f6;padding-top:12px}
@@ -342,11 +346,29 @@ input:disabled,select:disabled,textarea:disabled{background:#f1f5f9;color:#64748
 .cal-dis:active{background:transparent}
 .cal-grid-4 .cal-cell{padding:14px 0;font-size:15px}
 .cal-footer{display:flex;gap:8px;border-top:1px solid #f1f5f9;padding-top:12px}
-.cal-btn{flex:1;background:#f1f5f9;border:none;border-radius:10px;padding:10px;font-size:14px;color:#475569;cursor:pointer}
-.cal-btn:active{background:#e2e8f0}
-.cal-btn-primary{background:#2563EB;color:#fff}
-.cal-btn-primary:active{background:#1D4ED8}
+.cal-btn{flex:1;background:transparent;border:1.5px solid #94a3b8;border-radius:8px;padding:10px;font-size:13px;color:#475569;cursor:pointer}
+.cal-btn:active{border-color:#64748b;color:#334155}
+.cal-btn-primary{border-color:#2563EB;color:#2563EB}
+.cal-btn-primary:active{border-color:#1D4ED8;color:#1D4ED8}
 
 .hosp-suggest-add,.dept-suggest-add{color:#2563EB;font-weight:600;border-top:2px dashed #e2e8f0}
 .hosp-suggest-add:hover,.dept-suggest-add:hover{background:#EFF6FF}
 .suggest-item-active{background:#DBEAFE !important;box-shadow:inset 4px 0 0 #2563EB}
+
+/* 兜底：统一按钮高度并压过行内 style 里的实体背景与大 padding（药箱页等）。
+   .section-nav-item 是选中态指示标签，保留其独立样式，不在此列。 */
+.btn-primary,.btn-outline,.btn-danger,.btn-secondary,
+.login-btn,.dialog-btn,.cal-btn,.med-edit-btn,.add-next-btn,.section-nav-add,.scan-cancel{
+  background:transparent !important;
+  box-shadow:none !important;
+  padding:6px 14px !important;
+  border-radius:8px !important;
+  font-size:13px !important;
+  min-height:32px;
+}
+.btn-primary:active,.btn-outline:active,.btn-danger:active,.btn-secondary:active,
+.login-btn:active,.dialog-btn:active,.cal-btn:active,.med-edit-btn:active,.section-nav-add:active,.scan-cancel:active{
+  background:transparent !important;
+}
+.btn-danger,.btn-danger:active{border-color:#dc2626 !important;color:#dc2626 !important}
+.btn-secondary,.dialog-btn-cancel,.cal-btn:not(.cal-btn-primary){border-color:#94a3b8 !important;color:#475569 !important}

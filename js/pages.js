@@ -586,7 +586,7 @@ const PageRecords = {
             { target: 'secRecords', icon: 'fa-notes-medical', label: '病历记录' },
             { target: 'secReports', icon: 'fa-file-medical-alt', label: '报告记录' },
             { target: 'secPrescriptions', icon: 'fa-prescription-bottle-medical', label: '处方记录' },
-        ], canModify ? `<button class="section-nav-add" onclick="App.switchPage('addRecord')"><i class="fas fa-plus"></i> 添加</button>` : '')}
+        ], canModify ? `<button class="section-nav-add" onclick="App.switchPage('addRecord')" title="添加记录" aria-label="添加记录"><i class="fas fa-plus"></i></button>` : '')}
         <div class="card" id="secRecords">
             <div class="card-title"><i class="fas fa-notes-medical"></i> 病历记录</div>
             <div id="recordsList"><p class="text-muted" style="text-align:center;padding:20px;">加载中...</p></div>
@@ -1067,7 +1067,7 @@ const PagePharmacy = {
                             const active = s === this._currentElder;
                             const label = s === '我的' ? `我的(${memberName})` : s;
                             return `<span onclick="PagePharmacy._selectElder('${s}')"
-                                style="padding:4px 12px;border-radius:16px;cursor:pointer;font-size:13px;white-space:nowrap;${active ? 'background:#2563EB;color:#fff;' : 'background:#f1f5f9;color:#475569;'}">
+                                style="padding:4px 12px;border-radius:16px;cursor:pointer;font-size:13px;white-space:nowrap;${active ? 'background:#EFF6FF;color:#2563EB;border:1px solid #2563EB;' : 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;'}">
                                 ${label}
                             </span>`;
                         }).join('')}
@@ -1097,7 +1097,7 @@ const PagePharmacy = {
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
                         ${stockOptions.map(s => {
                             const active = s === this._currentStock;
-                            let bg = active ? 'background:#2563EB;color:#fff;' : 'background:#f1f5f9;color:#475569;';
+                            let bg = active ? 'background:#EFF6FF;color:#2563EB;border:1px solid #2563EB;' : 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;';
                             if (s === '已过期' && active) bg = 'background:#dc2626;color:#fff;';
                             else if (s === '已过期' && !active) bg = 'background:#fee2e2;color:#dc2626;';
                             return `<span onclick="PagePharmacy._selectStock('${s}')"
@@ -1143,7 +1143,7 @@ const PagePharmacy = {
                             const count = c === '全部' ? stockFiltered.length : (catMap[c] || 0);
                             return `<span onclick="PagePharmacy._selectCat('${c.replace(/'/g, "\\'")}')"
                                 style="padding:4px 12px;border-radius:16px;cursor:pointer;font-size:13px;white-space:nowrap;
-                                ${active ? 'background:#2563EB;color:#fff;' : 'background:#f1f5f9;color:#475569;'}">
+                                ${active ? 'background:#EFF6FF;color:#2563EB;border:1px solid #2563EB;' : 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;'}">
                                 ${c} <span style="opacity:0.75;">(${count})</span>
                             </span>`;
                         }).join('')}
@@ -2363,7 +2363,7 @@ const PageAddRecord = {
                 <textarea id="pasteRecognizeBox" placeholder="将病历/处方/检查报告的文字内容粘贴到此处，自动识别并填写表单字段" style="width:100%;min-height:50px;max-height:100px;font-size:13px;border:1px solid #ddd;border-radius:6px;padding:8px;box-sizing:border-box;" onpaste="PageAddRecord.onPasteRecognize(event)"></textarea>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
                     <span style="font-size:11px;color:#94a3b8;">自动识别类型，粘贴后自动填写</span>
-                    <button type="button" onclick="PageAddRecord.onPasteRecognize(null)" style="background:#2563EB;color:#fff;border:none;border-radius:4px;padding:3px 10px;font-size:12px;cursor:pointer;">识别</button>
+                    <button type="button" onclick="PageAddRecord.onPasteRecognize(null)" style="background:transparent;color:#2563EB;border:1.5px solid #2563EB;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">识别</button>
                 </div>
             </div>
             <div class="form-group"><label>关联成员 *</label><select id="recordElderId" onchange="PageAddRecord.onElderChange(this.value)">${memberOptions}</select></div>
@@ -2978,7 +2978,7 @@ const PageAddDrug = {
                 <textarea id="drugPasteBox" placeholder="将药盒/说明书上的文字粘贴到此处，自动识别并填写药品字段" style="width:100%;min-height:50px;max-height:100px;font-size:13px;border:1px solid #ddd;border-radius:6px;padding:8px;box-sizing:border-box;" onpaste="PageAddDrug.onPasteRecognize(event)"></textarea>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
                     <span style="font-size:11px;color:#94a3b8;">自动识别药名、规格、厂商</span>
-                    <button type="button" onclick="PageAddDrug.onPasteRecognize(null)" style="background:#2563EB;color:#fff;border:none;border-radius:4px;padding:3px 10px;font-size:12px;cursor:pointer;">识别</button>
+                    <button type="button" onclick="PageAddDrug.onPasteRecognize(null)" style="background:transparent;color:#2563EB;border:1.5px solid #2563EB;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">识别</button>
                 </div>
             </div>
             <div class="form-group"><label>服药人 *</label><select id="drugElder">${elderOptions || '<option value="">请先添加家庭成员</option>'}</select></div>
@@ -3207,8 +3207,8 @@ const PageDrugDetail = {
                     <input id="exp_${r.id}" type="text" readonly value="${r.expiryDate || ''}" onclick="CalendarPicker.attach(this)" placeholder="点击选择日期" style="min-width:0;max-width:150px;padding:4px 6px;border:1px solid #2563EB;border-radius:4px;background:#fff;cursor:pointer;${bgStyle}">
                 </div>
                 <div style="display:flex;gap:8px;margin-left:auto;">
-                    <button onclick="PageDrugDetail.saveRow('${r.id}')" style="background:#2563EB;color:#fff;border:none;padding:5px 14px;border-radius:16px;cursor:pointer;font-size:0.82em;white-space:nowrap;">保存</button>
-                    <button onclick="PageDrugDetail.cancelEdit('${r.id}')" style="background:#e2e8f0;color:#475569;border:none;padding:5px 14px;border-radius:16px;cursor:pointer;font-size:0.82em;white-space:nowrap;">取消</button>
+                    <button onclick="PageDrugDetail.saveRow('${r.id}')" style="background:transparent;color:#2563EB;border:1.5px solid #2563EB;padding:5px 14px;border-radius:8px;cursor:pointer;font-size:0.82em;white-space:nowrap;">保存</button>
+                    <button onclick="PageDrugDetail.cancelEdit('${r.id}')" style="background:transparent;color:#475569;border:1.5px solid #94a3b8;padding:5px 14px;border-radius:8px;cursor:pointer;font-size:0.82em;white-space:nowrap;">取消</button>
                 </div>
             </div>`;
         }
@@ -3281,7 +3281,7 @@ const PageDrugInfo = {
             <h2>药品说明书</h2>
             <div style="margin-left:auto;display:flex;gap:4px;">
                 <button class="btn-outline" style="width:auto;padding:4px 10px;font-size:12px;" onclick="PageDrugInfo.setFont('small')" id="fontSmall">小</button>
-                <button class="btn-outline" style="width:auto;padding:4px 10px;font-size:12px;background:#2563EB;color:#fff;border-color:#2563EB;" onclick="PageDrugInfo.setFont('medium')" id="fontMedium">中</button>
+                <button class="btn-outline" style="width:auto;padding:4px 10px;font-size:12px;background:#EFF6FF;color:#2563EB;border-color:#2563EB;" onclick="PageDrugInfo.setFont('medium')" id="fontMedium">中</button>
                 <button class="btn-outline" style="width:auto;padding:4px 10px;font-size:12px;" onclick="PageDrugInfo.setFont('large')" id="fontLarge">大</button>
             </div>
         </div>
@@ -3413,8 +3413,8 @@ const PageDrugInfo = {
             const btn = document.getElementById('font' + s);
             if (btn) {
                 const active = s.toLowerCase() === size;
-                btn.style.background = active ? '#2563EB' : '';
-                btn.style.color = active ? '#fff' : '';
+                btn.style.background = active ? '#EFF6FF' : '';
+                btn.style.color = active ? '#2563EB' : '';
                 btn.style.borderColor = active ? '#2563EB' : '';
             }
         });

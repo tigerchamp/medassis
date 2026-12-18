@@ -2536,7 +2536,7 @@ const App = {
                     <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #eee;">
                         <span style="font-weight:600;">识别原文</span>
                         <div>
-                            <button type="button" onclick="App.copyOcrText()" style="background:#2563EB;color:#fff;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:13px;margin-right:8px;"><i class="fas fa-copy"></i> 复制全部</button>
+                            <button type="button" onclick="App.copyOcrText()" style="background:transparent;color:#2563EB;border:1.5px solid #2563EB;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;margin-right:8px;"><i class="fas fa-copy"></i> 复制全部</button>
                             <button type="button" onclick="App.closeOcrTextFullscreen()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#666;line-height:1;"><i class="fas fa-times"></i></button>
                         </div>
                     </div>
@@ -3118,7 +3118,7 @@ const App = {
                     <div style="font-size:14px;color:#333;margin-bottom:20px;line-height:1.6;">${msgHtml}</div>
                     <div style="display:flex;gap:10px;">
                         <button id="confirmNew" style="flex:1;padding:10px;border:1px solid #ddd;border-radius:8px;background:#fff;cursor:pointer;font-size:14px;">否，新建</button>
-                        <button id="confirmLink" style="flex:1;padding:10px;border:none;border-radius:8px;background:#2563EB;color:#fff;cursor:pointer;font-size:14px;">是，关联</button>
+                        <button id="confirmLink" style="flex:1;padding:10px;border:1.5px solid #2563EB;border-radius:8px;background:transparent;color:#2563EB;cursor:pointer;font-size:14px;">是，关联</button>
                     </div>
                 </div>`;
             document.body.appendChild(overlay);
