@@ -102,6 +102,8 @@
 | M6-08 | 剩余天数为 0/负数 | 建议开药日兜底为明天 |
 | M6-09 | 剩余天数非数字 | 兜底为明天 |
 | M6-10 ★ | 只在首页查看（没进药箱） | 首页也会触发 autoConsume，余量递减 → 天数递减 |
+| M6-11 ★ | 用药计划回退分支天数逐日递减 | 无长期用药时按起始日递减，天数每天 -1，不再卡住、日期天天涨（ISSUE #18 复现） |
+| M6-12 | 补药后实时库存高于用药计划快照 | 按实时库存余量算，不被时间口径压低 |
 ---
 
 ### M8 · 就诊记录自动关联（`js/app.js` `filterRecordCandidates` / `_findMatchingRecord`）
@@ -329,6 +331,7 @@
 | `backend/test/deleteElder.test.js` | M1.2-07~10（删除=转注册成员+解绑，数据迁移，无需 DB） | 否 |
 | `backend/test/addElder.test.js` | M1.2-11~17（添加成员的服务端校验 + `amFamilyAdmin` 口径，无需 DB） | 否 |
 | `backend/test/medDoseFreqRequired.test.js` | M4.2-01~05（剂量/次数必填校验 + 三个表单必填标记，无需 jsdom） | 否 |
+| `backend/test/refillFallbackDailyDecrement.test.js` | M6-11~12（用药计划回退分支逐日递减，vm 沙箱渲染 PageHome，无需 DB/jsdom） | 否 |
 
 最近一次全量结果（2026-10-25）：**91 用例 / 91 通过 / 0 失败 / 0 跳过**（连了 MySQL 隧道，集成用例全跑）
 （此前 79 例 + 本次新增 M2.1 余量校验 6 例、M2.2 倒计时剩余天数 6 例）
