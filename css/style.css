@@ -60,7 +60,7 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .dropdown-label{padding:8px 20px 4px;font-size:12px;color:#94a3b8;font-weight:600;letter-spacing:0.5px;text-transform:uppercase}
 /* 页内区块导航：固定在内容区顶部，点一下滚到对应卡片，滑动时高亮跟随当前区块。
    sticky + 负边距是为了抵消 .main-content 的 10px 内边距，让导航条铺满可视宽度。 */
-.section-nav{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:8px;margin:-5px -10px 10px;padding:8px 10px;background:#f8fafd;border-bottom:1px solid rgba(0,0,0,.04)}
+.section-nav{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:8px;margin:-5px -10px 10px;padding:8px 10px;background:#f8fafd;border-bottom:1px solid rgba(0,0,0,.04);box-shadow:0 8px 12px -8px rgba(15,23,42,.06)}
 .section-nav-chips{display:flex;gap:8px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .section-nav-chips::-webkit-scrollbar{display:none}
 .section-nav-item{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;padding:7px 14px;border-radius:40px;border:none;background:#eef2f7;color:#475569;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer;transition:background .2s,color .2s;white-space:nowrap}
