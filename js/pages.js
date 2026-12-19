@@ -1077,7 +1077,7 @@ const PagePharmacy = {
                             const active = s === this._currentElder;
                             const label = s === '我的' ? `我的(${memberName})` : s;
                             return `<span onclick="PagePharmacy._selectElder('${s}')"
-                                style="padding:4px 12px;border-radius:16px;cursor:pointer;font-size:13px;white-space:nowrap;${active ? 'background:#EFF6FF;color:#2563EB;border:1px solid #2563EB;' : 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;'}">
+                                style="padding:4px 12px;border-radius:16px;cursor:pointer;font-size:13px;white-space:nowrap;${active ? 'background:#2563EB;color:#fff;border:1px solid #2563EB;' : 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;'}">
                                 ${label}
                             </span>`;
                         }).join('')}
@@ -1107,7 +1107,7 @@ const PagePharmacy = {
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
                         ${stockOptions.map(s => {
                             const active = s === this._currentStock;
-                            let bg = active ? 'background:#EFF6FF;color:#2563EB;border:1px solid #2563EB;' : 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;';
+                            let bg = active ? 'background:#2563EB;color:#fff;border:1px solid #2563EB;' : 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;';
                             if (s === '已过期' && active) bg = 'background:#dc2626;color:#fff;';
                             else if (s === '已过期' && !active) bg = 'background:#fee2e2;color:#dc2626;';
                             return `<span onclick="PagePharmacy._selectStock('${s}')"
@@ -1153,7 +1153,7 @@ const PagePharmacy = {
                             const count = c === '全部' ? stockFiltered.length : (catMap[c] || 0);
                             return `<span onclick="PagePharmacy._selectCat('${c.replace(/'/g, "\\'")}')"
                                 style="padding:4px 12px;border-radius:16px;cursor:pointer;font-size:13px;white-space:nowrap;
-                                ${active ? 'background:#EFF6FF;color:#2563EB;border:1px solid #2563EB;' : 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;'}">
+                                ${active ? 'background:#2563EB;color:#fff;border:1px solid #2563EB;' : 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;'}">
                                 ${c} <span style="opacity:0.75;">(${count})</span>
                             </span>`;
                         }).join('')}

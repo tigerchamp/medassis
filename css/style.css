@@ -65,7 +65,7 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .section-nav-chips::-webkit-scrollbar{display:none}
 .section-nav-item{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;padding:7px 14px;border-radius:40px;border:none;background:#eef2f7;color:#475569;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer;transition:background .2s,color .2s;white-space:nowrap}
 .section-nav-item i{font-size:13px}
-.section-nav-item.active{background:#EFF6FF;color:#2563EB;border:1px solid #2563EB}
+.section-nav-item.active{background:#2563EB;color:#fff;border:1px solid #2563EB;box-shadow:0 4px 10px rgba(37,99,235,.28)}
 .section-nav-item:active{transform:scale(.97)}
 .section-nav-add{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;padding:7px 14px;border-radius:8px;border:1.5px solid #2563EB;background:transparent;color:#2563EB;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer}
 .section-nav-add i{font-size:12px}
