@@ -84,7 +84,10 @@ function buildDueReminders(medications, now = new Date(), options = {}) {
       const minuteOfDay = parseTime(raw);
       if (minuteOfDay === null) continue;
       const delta = minuteOfDay - nowMinutes;
-      if (delta < 0 || delta > lookahead) continue;
+      // 正常只推未来窗口；仅同一分钟刚过整点时补推一次，避免跨分钟边界漏发，
+      // 绝不把几小时前的旧时间点攒成一堆补发。
+      const secondsPastMinute = now.getUTCSeconds();
+      if (delta < (secondsPastMinute <= 15 ? -1 : 0) || delta > lookahead) continue;
 
       const time = `${pad2(Math.floor(minuteOfDay / 60))}:${pad2(minuteOfDay % 60)}`;
       const id = `med-${med.id}-${today}-${time}`.replace(/[^A-Za-z0-9._-]/g, '_');

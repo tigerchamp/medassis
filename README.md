@@ -132,6 +132,7 @@ WebView 被系统冻结时，页面里的 `setInterval` 不跑，`AlarmManager` 
 
 - `visibilitychange` 回到前台时立刻补一次 due 轮询 + 本地闹钟对账，不等下一分钟。
 - 要想后台准时触发，必须在系统设置里关掉该 App 的电池优化 / 允许后台运行（见方案一的编辑器配置第 3 条）。
+- 关于「换 WebSocket 方案」：服务端已有 `/api/reminders/ws`（`backend/src/services/reminderHub.js`），但 WebToApp 的原生通知 WebSocket 服务是 APK 里的静态配置，无法在运行时把登录 JWT 注入；因此换 WS 并不能绕开 APK 壳的精确闹钟权限 / 省电限制，反而要额外改造服务端与打包方式。当前仍在「本地闹钟 + 前台兜底轮询」上修复去重、补发和对账。
 
 ### 方案三：原生静态通道 + 设备绑定（需改造服务端和 APK，留作后续）
 

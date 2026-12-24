@@ -37,7 +37,7 @@ test('parseTime / normalizeDays 的边界处理', () => {
 });
 
 test('已过去的整分钟不排，未来时刻按北京时间排', () => {
-  const plan = buildSchedulePlan([baseMed], NOW, { days: 2 });
+  const plan = buildSchedulePlan([baseMed], NOW, { days: 2, nowMs: NOW.getTime() });
   const today = plan.filter(n => n.date === '2026-11-25');
   assert.deepEqual(today.map(n => n.time), ['08:15', '20:00']);
   assert.equal(today[0].tag, 'med-med-1-2026-11-25-08_15');
@@ -73,10 +73,19 @@ test('结束日期只排到当天，times 非法值跳过', () => {
 test('nowMs 回退：triggerAt 已过的点不排', () => {
   const plan = buildSchedulePlan([baseMed], NOW, { days: 2, nowMs: Date.parse('2026-11-25T00:20:00Z') });
   assert.ok(!plan.some(n => n.date === '2026-11-25' && n.time === '08:15'));
+  assert.ok(!plan.some(n => n.date === '2026-11-25' && n.time === '08:10'));
 });
 
 test('输出按触发时间升序，id 含特殊字符时 tag 安全', () => {
   const plan = buildSchedulePlan([{ ...baseMed, id: 'weird id/中文' }], NOW, { days: 2 });
   assert.ok(plan.every((n, i) => i === 0 || n.triggerAt >= plan[i - 1].triggerAt));
   assert.ok(plan.every(n => /^med-[A-Za-z0-9._-]+$/.test(n.tag)));
+});
+
+test('刚跨过整点几秒内仍重排，更早的过去点不重排', () => {
+  const now = new Date('2026-11-25T00:10:05.000Z'); // 北京 08:10:05
+  const med = { ...baseMed, times: ['08:09', '08:10', '08:15'] };
+  const plan = buildSchedulePlan([med], now, { days: 1 });
+  assert.deepEqual(plan.map(n => n.time), ['08:10', '08:15']);
+  assert.ok(plan[0].triggerAt > now.getTime(), '即将触发的闹钟 triggerAt 推到当前之后');
 });

@@ -457,7 +457,7 @@
 
 **设计意图**
 - 时间计算放后端，按**北京时间**（UTC+8）算，不依赖运行机器时区；客户端只需定时拉/订阅，不理解用药业务。
-- 提醒 id = `med-<用药ID>-<日期>-<HHmm>`，稳定且只含安全字符；前端 `localStorage` 与后端内存按 id 去重，重复拉取不会重复弹。
+- 提醒 id = `med-<用药ID>-<日期>-<HHmm>`，稳定且只含安全字符；前端 `localStorage` 与后端内存按 id 去重，重复拉取不会重复弹。后端去重表按用户合并已发 id（TTL 24 小时），避免原生轮询服务与页面轮询互相覆盖导致重复；`buildDueReminders` 仅允许同分钟刚过 15 秒内的边界补推，不把历史服药点攒成一堆。多入口的本地闹钟对账在 `ReminderBridge.reconcileSchedule` 中串行执行，防止并发覆盖 `fh_reminder_schedule`。
 - 后端「已推送」只存最近一个窗口在内存里：重启后同一时刻最多补发一次，客户端去重兜住。不建表、不改用药表结构。
 - WebToApp 原生通道（APK 导出配置里的轮询/WebSocket 服务）在 App 后台也能工作；浏览器兜底轮询只在页面打开时生效，依赖「通知 polyfill」。WebView 被系统冻结时 setInterval 不跑、闹钟也可能挂起，只能等回到前台补发；因此 `visibilitychange` 回到前台时立刻补一次 due 轮询 + 计划对账，避免延迟到下一个轮询周期。
 - 本地闹钟排程（已实现）：登录后拉 `/api/reminders/schedule?days=7`，用 `NativeBridge.scheduleNotification` 把未来 7 天服药点排成 Android 本地通知；tag = `med-<用药ID>-<北京时间日期>-<HHmm>`，稳定且可覆盖旧闹钟。用药增删改 / 退出登录时按 tag 重排或 `cancelNotification` 取消；前台每 10 分钟按最新计划对账一次，取消包括已过 triggerAt 但可能仍未触发的残留闹钟。取消 / 重排失败的 tag 留在 `fh_reminder_schedule` 缓存里下次重试，不被整体覆盖。闹钟由系统 AlarmManager 持有，不依赖静态 token，按当前登录用户生成。需要在编辑器开启 NativeBridge + 「定时通知」能力（`notificationScheduled`，默认开）。
