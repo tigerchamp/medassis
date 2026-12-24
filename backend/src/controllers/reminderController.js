@@ -10,13 +10,19 @@ const { buildDueReminders, normalizeLookahead } = require('../services/reminderS
 const logger = require('../utils/logger');
 
 // 服务重启会清空这份内存表；客户端按 id 去重，因此重复拉取只会补偿漏发，不会重复弹通知。
-// key = userId，value = Set<notification id>，只保留最近一次查询的窗口，避免无限增长。
+// key = userId，value = { ids, at }，合并已发 id 避免多通道互相覆盖，超过 TTL 清理。
 const deliveredByUser = new Map();
+const DELIVERED_TTL_MS = 24 * 60 * 60 * 1000;
 
-function takeDelivered(userId, validIds) {
-  const previous = deliveredByUser.get(userId) || new Set();
-  const next = new Set(validIds);
-  deliveredByUser.set(userId, next);
+function takeDelivered(userId, validIds, nowMs = Date.now()) {
+  for (const [id, entry] of deliveredByUser) {
+    if (nowMs - entry.at > DELIVERED_TTL_MS) deliveredByUser.delete(id);
+  }
+  const previous = deliveredByUser.get(userId)?.ids || new Set();
+  // 合并而非替换：原生轮询服务与页面轮询可能命中不同窗口，替换会把已发过的
+  // 提醒重新算作未发，造成「出来一大堆」；TTL 定期清理避免内存增长。
+  const next = new Set([...previous, ...validIds]);
+  deliveredByUser.set(userId, { ids: next, at: nowMs });
   return previous;
 }
 

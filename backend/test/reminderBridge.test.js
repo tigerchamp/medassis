@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetch, cancelFail = false } = {}) {
+function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetch, cancelFail = false, scheduleDelay = 0 } = {}) {
   const store = new Map([['fh_token', 'test-token']]);
   const cancellations = [];
   const logs = [];
@@ -37,6 +37,7 @@ function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetc
     fetch: async (url, options) => {
       if (String(url).includes('/probe')) { probes.push({ url, options, body: JSON.parse(options.body) }); return { ok: true }; }
       if (scheduleFetch) return scheduleFetch(url, options);
+      if (scheduleDelay) await new Promise(r => setTimeout(r, scheduleDelay));
       return { ok: true, json: async () => ({ notifications: plan }) };
     },
     document,
@@ -249,4 +250,21 @@ test('退出登录上报 schedule_cleared 及取消条数', () => {
   assert.ok(event);
   assert.equal(event.body.cancelled, 1);
   assert.equal(event.body.cancelAvailable, true);
+});
+
+test('并发对账串行执行，且失败记录不被后续覆盖', async () => {
+  const staleTag = 'med-12-2026-12-24-08_00';
+  const { bridge, cancellations, store, probes } = loadBridge({
+    plan: [], cancelFail: true, scheduleDelay: 20,
+  });
+  store.set('fh_reminder_schedule', JSON.stringify([{ tag: staleTag, triggerAt: Date.now() - 1000 }]));
+  bridge.reconcileSchedule();
+  bridge.reconcileSchedule();
+  bridge.reconcileSchedule();
+  await new Promise(r => setTimeout(r, 120));
+  const summary = probes.filter(p => p.body.event === 'schedule_summary');
+  assert.equal(summary.length, 2, '3 次触发应合并为 2 轮（执行中 + 排队一次）');
+  assert.equal(cancellations.filter(t => t === staleTag).length, 2);
+  const kept = JSON.parse(store.get('fh_reminder_schedule'));
+  assert.equal(kept.length, 1, '取消失败的记录仍在缓存里');
 });

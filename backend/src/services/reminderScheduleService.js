@@ -23,6 +23,7 @@ function beijingParts(now) {
     day: d.getUTCDate(),
     hour: d.getUTCHours(),
     minute: d.getUTCMinutes(),
+    second: d.getUTCSeconds(),
   };
 }
 
@@ -82,11 +83,17 @@ function buildSchedulePlan(medications, now = new Date(), options = {}) {
       for (const raw of (Array.isArray(med.times) ? med.times : [])) {
         const minuteOfDay = parseTime(raw);
         if (minuteOfDay === null) continue;
-        if (offset === 0 && minuteOfDay < startMinutes) continue;
-
         const time = `${pad2(Math.floor(minuteOfDay / 60))}:${pad2(minuteOfDay % 60)}`;
         const triggerAt = dayUtc + minuteOfDay * 60000 - 8 * 3600000;
-        if (triggerAt <= nowMs) continue;
+        if (offset === 0 && minuteOfDay < startMinutes) {
+          // 只在当前分钟刚过 15 秒内、未显式回退 nowMs 时重排一次，覆盖边界漏发
+          const inGrace = !Number.isFinite(options.nowMs)
+            && minuteOfDay === start.hour * 60 + start.minute
+            && start.second <= 15 && triggerAt > nowMs - 15000;
+          if (!inGrace) continue;
+        }
+        if (triggerAt <= nowMs - 15000) continue;
+        const effectiveTriggerAt = Math.max(triggerAt, nowMs + 1000);
 
         const id = `med-${med.id}-${stamp}-${time}`.replace(/[^A-Za-z0-9._-]/g, '_');
         const parts = [med.name || '药品'];
@@ -97,7 +104,7 @@ function buildSchedulePlan(medications, now = new Date(), options = {}) {
           tag: id,
           title: '用药提醒',
           body: `${parts.join(' ')} ${time}，该吃药了`,
-          triggerAt,
+          triggerAt: effectiveTriggerAt,
           time,
           date: stamp,
           medicationId: med.id,

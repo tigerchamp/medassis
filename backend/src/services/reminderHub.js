@@ -14,6 +14,7 @@ const { buildDueReminders, normalizeLookahead } = require('./reminderService');
 const logger = require('../utils/logger');
 
 const CHECK_INTERVAL_MS = 60 * 1000;
+const SENT_TTL_MS = 24 * 60 * 60 * 1000;
 
 function authenticate(url, requestHeaders = {}) {
   // WebToApp 的 ws_headers 是逐行的 `Key: Value`，鉴权头走 HTTP Header，
@@ -56,7 +57,11 @@ function attachReminderWebSocket(server) {
         if (rows.length > 0) familyId = requestedFamily;
       } catch (e) { /* 旧模型无 user_families，沿用 token 里的家庭 */ }
     }
-    sentBySocket.set(ws, new Set());
+    const sent = new Set();
+    sentBySocket.set(ws, sent);
+    const keepAlive = setInterval(() => {
+      if (ws.readyState === ws.OPEN) ws.ping();
+    }, 30 * 1000);
     const lookahead = normalizeLookahead(url.searchParams.get('lookaheadMinutes'));
 
     const push = async () => {
@@ -66,8 +71,14 @@ function attachReminderWebSocket(server) {
         `SELECT m.* FROM medications m WHERE (${access.sql}) AND m.status = 'active' AND m.reminder = 1`,
         access.params
       );
-      const sent = sentBySocket.get(ws);
       const now = new Date();
+      if (sent.size > 500) {
+        const cutoff = Date.now() - SENT_TTL_MS;
+        for (const id of [...sent]) {
+          const m = /^med-\d+-(\d{4}-\d{2}-\d{2})-(\d{2})_(\d{2})$/.exec(id);
+          if (m && Date.parse(`${m[1]}T${m[2]}:${m[3]}:00+08:00`) < cutoff) sent.delete(id);
+        }
+      }
       const due = buildDueReminders(rows.map(formatMedication), now, { lookaheadMinutes: lookahead, deliveredIds: sent });
       due.forEach(r => {
         ws.send(JSON.stringify({ id: r.id, title: r.title, body: r.body, url: r.url }));
@@ -79,8 +90,9 @@ function attachReminderWebSocket(server) {
     const timer = setInterval(() => {
       push().catch(err => logger.warn('WebSocket 推送用药提醒失败', { message: err.message }));
     }, CHECK_INTERVAL_MS);
-    ws.on('close', () => clearInterval(timer));
-    ws.on('error', () => clearInterval(timer));
+    const cleanup = () => { clearInterval(timer); clearInterval(keepAlive); };
+    ws.on('close', cleanup);
+    ws.on('error', cleanup);
   });
   return wss;
 }

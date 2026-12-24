@@ -25,6 +25,8 @@ const ReminderBridge = {
     scheduleRefreshMs: 10 * 60 * 1000,
     _scheduleTimer: null,
     _listening: false,
+    _reconciling: false,
+    _reconcileQueued: false,
 
     /**
      * 排程探测：同时打进 WebView console 和上报服务端日志（backend/logs/app-*.log）。
@@ -209,6 +211,24 @@ const ReminderBridge = {
         });
     },
 
+    /**
+     * 按服务端最新计划对账，串行执行：多个入口（登录、用药保存、定时器、回前台、
+     * 原生通道补发）可能同时触发，并发跑会互相覆盖 fh_reminder_schedule，
+     * 还会让取消/重排失败的记录丢失，造成「有时没通知、有时一堆通知」。
+     */
+    async reconcileSchedule() {
+        if (this._reconciling) { this._reconcileQueued = true; return; }
+        this._reconciling = true;
+        try {
+            do {
+                this._reconcileQueued = false;
+                await this.refreshSchedule();
+            } while (this._reconcileQueued);
+        } finally {
+            this._reconciling = false;
+        }
+    },
+
     /** 退出登录 / 切换用户时取消本机所有由本应用排的闹钟，避免把上一个用户的提醒留给下一个人 */
     clearSchedule() {
         const native = this._native();
@@ -285,7 +305,7 @@ const ReminderBridge = {
 
     checkNow() {
         this.check();
-        if (this._native()) this.refreshSchedule();
+        if (this._native()) this.reconcileSchedule();
     },
 
     start() {
@@ -298,7 +318,7 @@ const ReminderBridge = {
         // 定期按服务端最新计划对账一次，把残留的旧闹钟清掉。纯浏览器没有原生桥，
         // 不必每 10 分钟空跑一次带退避重试的排程。
         this._scheduleTimer = setInterval(() => {
-            if (this._native()) this.refreshSchedule();
+            if (this._native()) this.reconcileSchedule();
         }, this.scheduleRefreshMs);
     },
 
@@ -316,7 +336,7 @@ const ReminderBridge = {
         window.__wtaReminderConfig = this.buildNativeConfig(token);
         if (!token) { this.stop(); this.clearSchedule(); return; }
         this.start();
-        this.refreshSchedule();
+        this.reconcileSchedule();
     },
 };
 

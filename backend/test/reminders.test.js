@@ -9,6 +9,7 @@ const {
   normalizeLookahead,
   DEFAULT_LOOKAHEAD_MINUTES,
 } = require('../src/services/reminderService');
+const { takeDelivered } = require('../src/controllers/reminderController');
 
 // 2026-11-25 08:10 北京时间 = 00:10 UTC
 const NOW = new Date('2026-11-25T00:10:00.000Z');
@@ -91,4 +92,23 @@ test('客户端去重集合与后端 id 规则一致：id 只含安全字符', (
   const med = { ...baseMed, id: 'weird id/中文' };
   const [due] = buildDueReminders([med], NOW, { lookaheadMinutes: 15 });
   assert.match(due.id, /^med-[A-Za-z0-9._-]+$/);
+});
+
+test('仅同一分钟刚过时补推，历史服药点不会攒成一堆', () => {
+  // 北京时间 08:10:30
+  const now = new Date('2026-11-25T00:10:30.000Z');
+  const med = { ...baseMed, times: ['08:09', '08:10', '08:15', '20:00'] };
+  const due = buildDueReminders([med], now, { lookaheadMinutes: 15 });
+  assert.deepEqual(due.map(n => n.time), ['08:10', '08:15']);
+});
+
+test('去重表合并而非替换，避免多通道互相覆盖导致重复弹', () => {
+  const now = Date.now();
+  const first = takeDelivered('u-1', ['med-1-2026-11-25-08_15'], now);
+  assert.equal(first.size, 0);
+  // 模拟另一通道只看到 08:20 的点，若替换会丢掉 08:15 导致重复
+  takeDelivered('u-1', ['med-1-2026-11-25-08_20'], now);
+  const third = takeDelivered('u-1', ['med-1-2026-11-25-08_20'], now);
+  assert.ok(third.has('med-1-2026-11-25-08_15'));
+  assert.ok(third.has('med-1-2026-11-25-08_20'));
 });
