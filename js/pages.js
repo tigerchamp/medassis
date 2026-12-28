@@ -390,7 +390,7 @@ const PageHome = {
                         return `<div class="time-group">
                             <div class="time-group-title"><span class="time-tag ${g.key}">${g.label} ${g.time}</span></div>
                             ${g.meds.map(m => `<div class="med-item">
-                                <span class="med-name" style="cursor:pointer;color:#1e293b;text-decoration:underline;text-decoration-color:#cbd5e1;text-underline-offset:3px;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span>
+                                <span class="med-name" style="cursor:pointer;color:#1e293b;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span>
                                 <span class="med-usage">${doseText(m)}</span>
                             </div>`).join('')}
                         </div>`;
@@ -525,9 +525,9 @@ const PageHome = {
                         const badgeColor = s.daysLeft <= 7 ? '#fee2e2' : (s.daysLeft <= 14 ? '#fef3c7' : '#EFF6FF');
                         const badgeText = s.daysLeft <= 7 ? '#991b1b' : (s.daysLeft <= 14 ? '#92400e' : '#1D4ED8');
                         const suggestDate = calcRefillDate(today, s.daysLeft);
-                        return `<div style="padding:10px 0;border-bottom:1px solid #f1f5f9;">
+                        return `<div style="padding:10px 12px;">
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                                <span style="font-size:15px;font-weight:600;color:#1e293b;cursor:pointer;text-decoration:underline;text-decoration-color:#cbd5e1;text-underline-offset:3px;" onclick="App.viewDrugInfo('${s.name.replace(/'/g, "\\'")}','${(s.specification||'').replace(/'/g, "\\'")}','${(s.manufacturer||'').replace(/'/g, "\\'")}','${(s.drugCode||'').replace(/'/g, "\\'")}')">${s.name}</span>
+                                <span style="font-size:15px;font-weight:600;color:#1e293b;cursor:pointer;" onclick="App.viewDrugInfo('${s.name.replace(/'/g, "\\'")}','${(s.specification||'').replace(/'/g, "\\'")}','${(s.manufacturer||'').replace(/'/g, "\\'")}','${(s.drugCode||'').replace(/'/g, "\\'")}')">${s.name}</span>
                                 <span class="badge" style="background:${badgeColor};color:${badgeText};">剩余 ${s.daysLeft} 天</span>
                             </div>
                             <div style="margin-top:6px;">
@@ -802,7 +802,7 @@ const PageRecordDetail = {
                 <div class="card">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
                         ${r.recordNo ? `<span class="record-no">${r.recordNo}</span>` : ''}
-                        ${r.relatedRecordNo ? `<span style="font-size:13px;color:#2563EB;text-decoration:underline;cursor:pointer;" onclick="App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
+                        ${r.relatedRecordNo ? `<span style="font-size:13px;color:#2563EB;cursor:pointer;" onclick="App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
                     </div>
                     <div style="font-size:18px;font-weight:700;margin-bottom:8px;">${r.diagnosis || '未填写'}</div>
                     <div class="text-muted">${r.hospital || ''} ${r.department ? '· ' + r.department : ''}${r.doctor ? ' · ' + r.doctor : ''}</div>

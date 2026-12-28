@@ -74,8 +74,8 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .main-content{flex:1;overflow-y:auto;padding:0 10px 5px;background:#f8fafd;scroll-behavior:smooth}
 .page{display:none;padding-bottom:80px}
 .page.active{display:block}
-.card{background:#fff;border-radius:6px;padding:5px 5px;margin-bottom:9px;box-shadow:0 4px 12px rgba(0,0,0,.03);border:1px solid rgba(0,0,0,.02)}
-.card-title{font-size:17px;font-weight:700;color:#1D4ED8;margin-bottom:14px;display:flex;align-items:center;gap:8px;flex:1;min-width:0;background:#EFF6FF;border-radius:6px;padding:8px 12px}
+.card{background:#fff;border-radius:6px;padding:0;margin-bottom:9px;box-shadow:0 4px 12px rgba(0,0,0,.03);border:1px solid rgba(0,0,0,.02);overflow:hidden}
+.card-title{font-size:17px;font-weight:700;color:#1D4ED8;margin-bottom:0;display:flex;align-items:center;gap:8px;flex:1;min-width:0;background:#EFF6FF;border-radius:0;padding:8px 12px}
 .card-title i{color:#2563EB;font-size:18px;width:24px}
 /* 标题行里的辅助说明（如「基于长期用药」）压低字号字重，别跟标题抢层级 */
 .card-title .text-muted{font-size:12px;font-weight:400;color:#64748b}
@@ -114,7 +114,7 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .record-item .date{font-size:12px;color:#94a3b8;float:right}
 .record-item .record-no{font-size:15px;font-weight:600;color:#2563EB}
 .record-item .record-date{font-size:15px;font-weight:600;color:#000}
-.record-item .record-no-link{font-size:12px;color:#2563EB;text-decoration:underline;cursor:pointer}
+.record-item .record-no-link{font-size:12px;color:#2563EB;text-decoration:none;cursor:pointer}
 .record-item .right-info{float:right;font-size:13px;color:#64748b}
 .record-item .med-item{font-size:14px;color:#475569;padding:2px 0;display:flex;justify-content:space-between;align-items:center}
 .record-item .med-item .med-name{flex:1}
@@ -126,8 +126,7 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .time-group{margin-bottom:14px}
 .time-group:last-child{margin-bottom:0}
 .time-group-title{margin-bottom:6px}
-.time-group .med-item{padding:8px 4px;border-bottom:1px solid #f1f5f9}
-.time-group .med-item:last-child{border-bottom:none}
+.time-group .med-item{padding:8px 12px;border-bottom:none}
 .time-group .med-item .med-usage{color:#475569;font-weight:500}
 /* 编辑用药页面卡片样式 */
 .med-edit-card{background:#fff;border-radius:16px;padding:14px 16px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,.04);border:1px solid #f1f5f9;transition:box-shadow .2s}
@@ -384,7 +383,7 @@ input:disabled,select:disabled,textarea:disabled{background:#f1f5f9;color:#64748
   gap:4px;
 }
 .card-title .btn-outline i{width:18px;font-size:18px;}
-.card-title{flex:0 0 auto;width:100%;min-height:46px;}
+.card-title{flex:0 0 auto;width:100%;min-height:46px;box-sizing:border-box;}
 .card-title .btn-outline:active{background:transparent !important;color:#1D4ED8 !important;}
 .card-title .btn-outline:focus-visible{outline:2px solid #2563EB;outline-offset:2px;}
 .btn-primary:active,.btn-outline:active,.btn-danger:active,.btn-secondary:active,
