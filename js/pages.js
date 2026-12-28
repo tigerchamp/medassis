@@ -390,7 +390,7 @@ const PageHome = {
                         return `<div class="time-group">
                             <div class="time-group-title"><span class="time-tag ${g.key}">${g.label} ${g.time}</span></div>
                             ${g.meds.map(m => `<div class="med-item">
-                                <span class="med-name" style="cursor:pointer;color:#1e293b;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span>
+                                <span class="med-name" style="cursor:pointer;color:#000;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span>
                                 <span class="med-usage">${doseText(m)}</span>
                             </div>`).join('')}
                         </div>`;
@@ -669,7 +669,7 @@ const PageRecords = {
                             <span class="record-date">${formatRecordDate(r.recordNo, r.visitDate)}</span>
                             ${r.relatedRecordNo ? `<span class="record-no-link" onclick="event.stopPropagation();App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
                         </div>
-                        ${r.medications && r.medications.length > 0 ? r.medications.map(m => `<div class="med-item"><span class="med-name" style="cursor:pointer;color:#2563EB;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span><span class="med-usage">${formatMedUsage(m)}</span></div>`).join('') : '<div class="sub">无药品明细</div>'}
+                        ${r.medications && r.medications.length > 0 ? r.medications.map(m => `<div class="med-item"><span class="med-name" style="cursor:pointer;color:#000;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span><span class="med-usage">${formatMedUsage(m)}</span></div>`).join('') : '<div class="sub">无药品明细</div>'}
                     </div>`).join('');
             }
         } catch (err) {
@@ -788,7 +788,7 @@ const PageRecordDetail = {
                     ? '<p class="text-muted" style="text-align:center;padding:10px;">暂无用药明细</p>'
                     : meds.map(m => `
                         <div class="med-item" style="padding:10px 0;border-bottom:1px solid #f1f5f9;">
-                            <span class="med-name" style="font-weight:600;color:#2563EB;cursor:pointer;" onclick="App.viewDrugInfo('${(m.name||'').replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name || '未命名'}</span>
+                            <span class="med-name" style="font-weight:600;color:#000;cursor:pointer;" onclick="App.viewDrugInfo('${(m.name||'').replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name || '未命名'}</span>
                             <span class="med-usage">${formatMedUsage({doseAmount: m.doseAmount, doseUnit: m.doseUnit, frequency: m.frequency})}</span>
                         </div>
                         ${m.specification ? `<div style="font-size:0.85em;color:#64748b;margin-bottom:6px;">规格: ${m.specification}</div>` : ''}
@@ -825,7 +825,7 @@ const PageRecordDetail = {
                         <div class="record-item" onclick="App.viewRecord('${rr.id}')">
                             <div class="title">${rr.recordNo || ''} · ${rr.type === '药方' ? '处方' : '检查报告'}</div>
                             ${rr.type === '药方' && rr.medications && rr.medications.length > 0
-                                ? rr.medications.map(m => `<div class="med-item" style="padding:4px 0;"><span class="med-name" style="cursor:pointer;color:#2563EB;" onclick="App.viewDrugInfo('${(m.name||'').replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span><span class="med-usage">${formatMedUsage({doseAmount: m.doseAmount, doseUnit: m.doseUnit, frequency: m.frequency})}</span></div>`).join('') : ''}
+                                ? rr.medications.map(m => `<div class="med-item" style="padding:4px 0;"><span class="med-name" style="cursor:pointer;color:#000;" onclick="App.viewDrugInfo('${(m.name||'').replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span><span class="med-usage">${formatMedUsage({doseAmount: m.doseAmount, doseUnit: m.doseUnit, frequency: m.frequency})}</span></div>`).join('') : ''}
                             ${rr.type === '检查报告' && rr.conclusion
                                 ? `<div class="sub" style="color:#2563EB;">结论：${rr.conclusion.substring(0, 40)}${rr.conclusion.length > 40 ? '...' : ''}</div>` : ''}
                         </div>`).join('')}
@@ -1040,7 +1040,7 @@ const PagePharmacy = {
             <div class="drug-icon"><i class="fas ${icon}"></i></div>
             <div class="drug-info" style="flex:1;min-width:0;">
                 <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
-                    <div class="dname" style="color:#2563EB;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${textColor}">${d.name}</div>
+                    <div class="dname" style="color:#000;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${textColor}">${d.name}</div>
                     <div class="qty" style="flex-shrink:0;width:50px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${textColor}">${qtySpecLine}</div>
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -1460,7 +1460,7 @@ const PageChronicMeds = {
             <div class="drug-icon" style="flex-shrink:0;"><i class="fas ${icon}"></i></div>
             <div style="flex:1;min-width:0;">
                 <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
-                    <span style="font-weight:600;color:#2563EB;">${d.name}</span>${warnBadge}
+                    <span style="font-weight:600;color:#000;">${d.name}</span>${warnBadge}
                     <span style="margin-left:auto;font-size:12px;background:#eef2f6;color:#475569;padding:1px 8px;border-radius:10px;">${cat}</span>
                 </div>
                 <div class="text-muted" style="font-size:13px;margin-top:3px;">
@@ -3140,7 +3140,7 @@ const PageDrugDetail = {
             el.innerHTML = `
             <div class="card">
                 <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-                    <span style="font-size:1.4em;font-weight:700;color:#2563EB;cursor:pointer;" onclick="App.viewDrugInfo('${(drug.name || '').replace(/'/g, "\\'")}','${(drug.specification || '').replace(/'/g, "\\'")}','${(drug.manufacturer || '').replace(/'/g, "\\'")}','${(drug.drugCode || '').replace(/'/g, "\\'")}')">${drug.name}</span>
+                    <span style="font-size:1.4em;font-weight:700;color:#000;cursor:pointer;" onclick="App.viewDrugInfo('${(drug.name || '').replace(/'/g, "\\'")}','${(drug.specification || '').replace(/'/g, "\\'")}','${(drug.manufacturer || '').replace(/'/g, "\\'")}','${(drug.drugCode || '').replace(/'/g, "\\'")}')">${drug.name}</span>
                 </div>
                 ${specLine ? `<div class="text-muted" style="font-size:0.9em;margin-bottom:4px;">${specLine}</div>` : ''}
                 ${drug.manufacturer ? `<div class="text-muted" style="font-size:0.9em;margin-bottom:4px;">厂商: ${drug.manufacturer}</div>` : ''}
