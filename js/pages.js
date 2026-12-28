@@ -290,6 +290,13 @@ const SectionNav = {
     _sync: null,
 };
 
+// 编号形如 BL20230217A / JC20240116A，列表只显示就诊日期 YYYY-MM-DD（黑色）
+function formatRecordDate(recordNo, visitDate) {
+    const m = /(\d{4})(\d{2})(\d{2})/.exec(String(recordNo || ''));
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    return visitDate || '';
+}
+
 // ---------- 首页 ----------
 const PageHome = {
     render() {
@@ -563,12 +570,12 @@ const PageHome = {
                         <div class="record-item" onclick="App.viewRecord('${r.id}')">
                             ${r.type === '病历' ? `
                                 <span class="right-info">${[r.department, r.doctor].filter(Boolean).join(' · ')}</span>
-                                <div class="record-no">${r.recordNo || ''}</div>
+                                <div class="record-date">${formatRecordDate(r.recordNo, r.visitDate)}</div>
                                 <div class="sub">${r.hospital || '未填写'}</div>
                                 <div class="title">${r.diagnosis || '未填写诊断'}</div>
                             ` : `
                                 <div style="display:flex;justify-content:space-between;align-items:center;">
-                                    <span class="record-no">${r.recordNo || ''}</span>${r.relatedRecordNo ? `　<span class="record-no-link" onclick="event.stopPropagation();App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
+                                    <span class="record-date">${formatRecordDate(r.recordNo, r.visitDate)}</span>${r.relatedRecordNo ? `　<span class="record-no-link" onclick="event.stopPropagation();App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
                                 </div>
                                 
                                 <div class="title">${r.diagnosis || '未填写'}</div>
@@ -634,7 +641,7 @@ const PageRecords = {
                 recordsEl.innerHTML = medicalRecords.map(r => `
                     <div class="record-item" onclick="App.viewRecord('${r.id}')">
                         <span class="right-info">${[r.department, r.doctor].filter(Boolean).join(' · ')}</span>
-                        <div class="record-no">${r.recordNo || ''}</div>
+                        <div class="record-date">${formatRecordDate(r.recordNo, r.visitDate)}</div>
                         <div class="sub">${r.hospital || '未填写'}</div>
                         <div class="title">${r.diagnosis || '未填写诊断'}</div>
                     </div>`).join('');
@@ -646,7 +653,7 @@ const PageRecords = {
                 reportsEl.innerHTML = reports.map(r => `
                     <div class="record-item" onclick="App.viewRecord('${r.id}')">
                         <div style="display:flex;justify-content:space-between;align-items:center;">
-                            <span class="record-no">${r.recordNo || ''}</span>
+                            <span class="record-date">${formatRecordDate(r.recordNo, r.visitDate)}</span>
                             ${r.relatedRecordNo ? `　<span class="record-no-link" onclick="event.stopPropagation();App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
                         </div>
                         <div class="title">${r.diagnosis || '未填写'}</div>
@@ -659,7 +666,7 @@ const PageRecords = {
                 prescriptionsEl.innerHTML = prescriptions.map(r => `
                     <div class="record-item" onclick="App.viewRecord('${r.id}')">
                         <div style="display:flex;justify-content:space-between;align-items:center;">
-                            <span class="record-no">${r.recordNo || ''}</span>
+                            <span class="record-date">${formatRecordDate(r.recordNo, r.visitDate)}</span>
                             ${r.relatedRecordNo ? `<span class="record-no-link" onclick="event.stopPropagation();App.viewRecord('${r.relatedRecordId}')">病历：${r.relatedRecordNo}</span>` : ''}
                         </div>
                         ${r.medications && r.medications.length > 0 ? r.medications.map(m => `<div class="med-item"><span class="med-name" style="cursor:pointer;color:#2563EB;" onclick="App.viewDrugInfo('${m.name.replace(/'/g, "\\'")}','${(m.specification||'').replace(/'/g, "\\'")}','${(m.manufacturer||'').replace(/'/g, "\\'")}','${(m.drugCode||'').replace(/'/g, "\\'")}')">${m.name}</span><span class="med-usage">${formatMedUsage(m)}</span></div>`).join('') : '<div class="sub">无药品明细</div>'}
