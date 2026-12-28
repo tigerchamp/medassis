@@ -309,8 +309,8 @@ const PageHome = {
         <div class="card" id="secMeds">
             <div class="card-title" style="display:flex;align-items:center;">
                 <span style="flex:1;"><i class="fas fa-pills"></i> 用药安排</span>
-                ${canModify ? `<button class="btn-outline" style="width:auto;padding:3px 10px;font-size:12px;margin-left:8px;" onclick="App.switchPage('medEdit')"><i class="fas fa-edit"></i> 编辑</button>` : ''}
-                <button class="btn-outline" style="width:auto;padding:3px 10px;font-size:12px;margin-left:${canModify ? '4px' : 'auto'};" onclick="App.switchPage('medHistory')"><i class="fas fa-history"></i> 历史</button>
+                ${canModify ? `<button class="btn-outline" style="width:auto;margin-left:8px;" onclick="App.switchPage('medEdit')"><i class="fas fa-edit"></i> 编辑</button>` : ''}
+                <button class="btn-outline" style="width:auto;margin-left:${canModify ? '4px' : 'auto'};" onclick="App.switchPage('medHistory')"><i class="fas fa-history"></i> 历史</button>
             </div>
             <div id="homeMeds"><p class="text-muted" style="text-align:center;padding:12px;">加载中...</p></div>
         </div>

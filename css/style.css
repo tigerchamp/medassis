@@ -367,6 +367,17 @@ input:disabled,select:disabled,textarea:disabled{background:#f1f5f9;color:#64748
   font-size:13px !important;
   min-height:32px;
 }
+/* 标题行里的小号线框按钮（如首页「编辑 / 历史」）：与实心分类标签(.section-nav-item)同高，
+   不撑高 .card-title 和第一个分类栏。 */
+.card-title .btn-outline{
+  padding:7px 14px !important;
+  font-size:13px !important;
+  line-height:18px !important;
+  min-height:0 !important;
+  height:34px;
+  display:inline-flex;
+  align-items:center;
+}
 .btn-primary:active,.btn-outline:active,.btn-danger:active,.btn-secondary:active,
 .login-btn:active,.dialog-btn:active,.cal-btn:active,.med-edit-btn:active,.section-nav-add:active,.scan-cancel:active{
   background:transparent !important;
