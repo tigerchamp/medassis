@@ -366,17 +366,26 @@ input:disabled,select:disabled,textarea:disabled{background:#f1f5f9;color:#64748
   font-size:13px !important;
   min-height:32px;
 }
-/* 标题行里的小号线框按钮（如首页「编辑 / 历史」）：与实心分类标签(.section-nav-item)同高，
-   不撑高 .card-title 和第一个分类栏。 */
+/* 标题行里的辅助按钮（首页「编辑 / 历史」、家庭药箱「筛选 / 添加」等）：
+   去掉线框和底框，只保留蓝色文字+图标，统一高度与行内间距，
+   使 .card-title 与「开药倒计时」等纯标题栏严格一致。 */
 .card-title .btn-outline{
-  padding:7px 14px !important;
+  padding:0 6px !important;
+  border:none !important;
+  background:transparent !important;
+  box-shadow:none !important;
   font-size:13px !important;
   line-height:18px !important;
   min-height:0 !important;
-  height:34px;
+  height:30px;
   display:inline-flex;
   align-items:center;
+  gap:4px;
 }
+.card-title .btn-outline i{width:18px;font-size:18px;}
+.card-title{flex:0 0 auto;width:100%;min-height:46px;}
+.card-title .btn-outline:active{background:transparent !important;color:#1D4ED8 !important;}
+.card-title .btn-outline:focus-visible{outline:2px solid #2563EB;outline-offset:2px;}
 .btn-primary:active,.btn-outline:active,.btn-danger:active,.btn-secondary:active,
 .login-btn:active,.dialog-btn:active,.cal-btn:active,.med-edit-btn:active,.section-nav-add:active,.scan-cancel:active{
   background:transparent !important;
