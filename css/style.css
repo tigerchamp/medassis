@@ -241,7 +241,7 @@ html.ptr-locked,html.ptr-locked body{overscroll-behavior:none}
 .med-block-header .med-arrow{font-size:12px;color:#94a3b8;transition:transform .2s;width:14px;flex-shrink:0}
 .med-block.expanded .med-block-header .med-arrow{transform:rotate(90deg);color:#2563EB}
 .med-block-header .med-title{flex:1;font-size:14px;font-weight:600;color:#1e293b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.med-block-header .med-title .med-name-text{color:#2563EB}
+.med-block-header .med-title .med-name-text{color:#000}
 .med-block-header .med-title .med-empty{color:#94a3b8;font-weight:400;font-size:13px}
 .med-block-header .med-remove{flex-shrink:0;width:26px;height:26px;border-radius:50%;background:#fee2e2;color:#b91c1c;border:none;font-size:15px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .med-block-header .med-remove:hover{background:#fecaca}
