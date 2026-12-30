@@ -14,7 +14,7 @@ const end = source.indexOf('// ---------- ', start + 10);
 assert.ok(start >= 0 && end > start, 'js/pages.js 里找不到 PageHome 区块');
 const block = source.slice(start, end);
 
-function makeSandbox({ meds, invs = [], today }) {
+function makeSandbox({ meds, invs = [], today, autoConsumeCalls, autoConsumeFail }) {
   const refillEl = { innerHTML: '' };
   const els = { homeRefill: refillEl, homeMeds: { innerHTML: '' } };
   const RealDate = Date;
@@ -28,6 +28,8 @@ function makeSandbox({ meds, invs = [], today }) {
       console: { warn() {}, error() {} },
       document: { getElementById: (id) => els[id] || null },
       Date: FakeDate,
+      Number,
+      Math,
       App: {
         state: { currentMemberId: 'u1' },
         getCurrentMember: () => ({ id: 'u1', name: 'jack' }),
@@ -36,7 +38,11 @@ function makeSandbox({ meds, invs = [], today }) {
       },
       Api: {
         drugs: {
-          autoConsume: async () => ({ success: true }),
+          autoConsume: async () => {
+            if (autoConsumeCalls) autoConsumeCalls.push(1);
+            if (autoConsumeFail) throw new Error('autoConsume failed');
+            return { success: true };
+          },
           getChronic: async () => ({ chronicMeds: [] }), // 走用药计划回退分支
           getAll: async () => ({ drugs: invs }),
         },
@@ -63,15 +69,15 @@ function med(name, extra = {}) {
   };
 }
 
-async function daysLeftFor({ meds, invs = [], today, start }) {
+async function daysLeftFor({ meds, invs = [], today, start, autoConsumeCalls, autoConsumeFail }) {
   const { refillEl, sandbox } = makeSandbox({
-    meds, invs, today,
+    meds, invs, today, autoConsumeCalls, autoConsumeFail,
   });
   vm.createContext(sandbox);
   vm.runInContext(`${block}\nthis.PageHome = PageHome;`, sandbox);
   await sandbox.PageHome.loadContent('u1');
-  const m = refillEl.innerHTML.match(/剩余 (\d+) 天/);
-  return m ? Number(m[1]) : null;
+  const ms = [...refillEl.innerHTML.matchAll(/剩余 (\d+) 天/g)].map(x => x[1]);
+  return ms.length ? ms.map(Number) : null;
 }
 
 test('★ 回退分支逐日递减：起始 20 天前、1 盒×30 天 → 应剩 10 天', async () => {
@@ -83,7 +89,7 @@ test('★ 回退分支逐日递减：起始 20 天前、1 盒×30 天 → 应剩
     invs: [],
     today, start,
   });
-  assert.equal(d, 10, '30 天总量 - 已用 20 天 = 10 天，不能卡在 30 天');
+  assert.equal(d[0], 10, '30 天总量 - 已用 20 天 = 10 天，不能卡在 30 天');
 });
 
 test('★ 每天看倒计时天数都 -1、建议日期不往后涨', async () => {
@@ -96,9 +102,9 @@ test('★ 每天看倒计时天数都 -1、建议日期不往后涨', async () =
     meds: [med('阿莫西林', { quantity: 1, startDate: start })], invs: [],
     today: '2026-12-18T10:00:00', start,
   });
-  assert.equal(day0, 12, '12-16 应剩 30-18=12 天');
-  assert.equal(day2, 10, '12-18 应剩 30-20=10 天');
-  assert.equal(day0 - day2, 2, '过了两天天数必须减 2，不能不变');
+  assert.equal(day0[0], 12, '12-16 应剩 30-18=12 天');
+  assert.equal(day2[0], 10, '12-18 应剩 30-20=10 天');
+  assert.equal(day0[0] - day2[0], 2, '过了两天天数必须减 2，不能不变');
 });
 
 test('★ 有单位容量的药同样逐日递减（不依赖 autoConsume 扣减）', async () => {
@@ -109,7 +115,7 @@ test('★ 有单位容量的药同样逐日递减（不依赖 autoConsume 扣减
     start: '2026-11-28',
   });
   // 3 盒 × 14 天 = 42 天，已用 20 天 → 22 天
-  assert.equal(d, 22, '42-20=22 天，不能卡在 42 天');
+  assert.equal(d[0], 22, '42-20=22 天，不能卡在 42 天');
 });
 
 test('★ 补药后实时库存高于初始快照时按实时余量算，不被时间口径压低', async () => {
@@ -120,5 +126,45 @@ test('★ 补药后实时库存高于初始快照时按实时余量算，不被�
     start: '2026-11-28',
   });
   // 用户补药到 3 盒，按实时余量 3×30=90 天，不能用初始 1 盒减去已用 20 天=10 天
-  assert.equal(d, 90, '补药后应信实时库存余量');
+  assert.equal(d[0], 90, '补药后应信实时库存余量');
+});
+
+test('★ autoConsume 报错被吞掉时回退分支仍逐日递减（ISSUE #18 线上复现）', async () => {
+  const calls = [];
+  const day0 = await daysLeftFor({
+    meds: [
+      med('碳酸钙片', { quantity: 1, startDate: '2026-12-16' }),
+      med('匹伐他汀钙片', { quantity: 3, startDate: '2026-12-16' }),
+    ],
+    invs: [
+      { id: 'd1', name: '匹伐他汀钙片', quantity: 3, unitCapacity: 14, unitCapacityUnit: '片' },
+    ],
+    today: '2026-12-30T08:37:00',
+    autoConsumeCalls: calls,
+    autoConsumeFail: true,
+  });
+  const day2 = await daysLeftFor({
+    meds: [
+      med('碳酸钙片', { quantity: 1, startDate: '2026-12-16' }),
+      med('匹伐他汀钙片', { quantity: 3, startDate: '2026-12-16' }),
+    ],
+    invs: [
+      { id: 'd1', name: '匹伐他汀钙片', quantity: 3, unitCapacity: 14, unitCapacityUnit: '片' },
+    ],
+    today: '2027-01-01T08:37:00',
+    autoConsumeCalls: calls,
+    autoConsumeFail: true,
+  });
+  assert.equal(calls.length, 2, '首页应始终调用 autoConsume');
+  assert.deepEqual(day0, [16, 28], '12-30 碳酸钙片 16 天、匹伐他汀 28 天，不是 30/42 天');
+  assert.deepEqual(day2, [14, 26], '两天后各减 2 天，建议开药日不往后涨');
+});
+
+test('★ 旧用药计划缺 startDate 时按 createdAt 递减，不卡住', async () => {
+  const d = await daysLeftFor({
+    meds: [med('匹伐他汀钙片', { quantity: 3, startDate: null, createdAt: '2026-12-10T10:00:00' })],
+    invs: [{ id: 'd1', name: '匹伐他汀钙片', quantity: 3, unitCapacity: 14, unitCapacityUnit: '片' }],
+    today: '2026-12-30T08:37:00',
+  });
+  assert.equal(d[0], 23, '42 天 - 已用 19 天 = 23 天，不能卡在 42 天');
 });
