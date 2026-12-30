@@ -406,12 +406,34 @@ const PageHome = {
             const DEFAULT_PER_DAY_PILLS = 3;
             const DEFAULT_PACK_DAYS = 30;
 
-            const calcPackDays = (unitCapacity, perDayPills) => {
+            // 单位不一致时不做跨单位换算（如 500mg × 2 次 ÷ 20片），退回「每盒约 30 天」
+            const calcPackDays = (unitCapacity, perDayPills, unitCapUnit, doseUnit) => {
+                if (unitCapUnit && doseUnit && unitCapUnit !== doseUnit) return DEFAULT_PACK_DAYS;
                 const pillsPerDay = Math.max(1, perDayPills || DEFAULT_PER_DAY_PILLS);
-                if (unitCapacity && unitCapacity > 0) {
-                    return Math.max(1, Math.floor(unitCapacity / pillsPerDay));
+                if (unitCapacity && Number(unitCapacity) > 0) {
+                    return Math.max(1, Math.floor(Number(unitCapacity) / pillsPerDay));
                 }
                 return DEFAULT_PACK_DAYS;
+            };
+
+            // 统一时间口径：按起始日至今的已用天数逐日递减；余量只作上限，
+            // 避免 autoConsume 未扣减/补药时余量是静态快照导致天数卡住、建议日期天天涨。
+            const calcDaysFromPlan = (qty, packDays, daysUsed, totalDays) => {
+                if (typeof calcRefillDaysFromStock === 'function') {
+                    return calcRefillDaysFromStock(qty, packDays, daysUsed, totalDays);
+                }
+                const supplyDays = calcRefillDays(qty, packDays);
+                const timeDays = Math.max(0, Math.ceil(totalDays) - Math.max(0, daysUsed));
+                return timeDays > 0 ? Math.min(supplyDays, timeDays) : supplyDays;
+            };
+            const baseDateOf = (plan) => {
+                const start = plan.startDate ? parseLocal(plan.startDate) : null;
+                const startDay = start ? new Date(start.getFullYear(), start.getMonth(), start.getDate()) : null;
+                if (startDay && startDay.getTime() <= todayTs) return startDay;
+                const created = plan.createdAt ? parseLocal(plan.createdAt) : null;
+                const createdDay = created ? new Date(created.getFullYear(), created.getMonth(), created.getDate()) : null;
+                if (createdDay && createdDay.getTime() <= todayTs) return createdDay;
+                return startDay || createdDay || today;
             };
 
             // 长期用药倒计时：直接遍历 chronicList，用 cm.drug 的库存计算
@@ -434,19 +456,32 @@ const PageHome = {
                 const unitCapacityUnit = d.unitCapacityUnit || '';
                 const specDosageUnit = d.specDosageUnit || '';
 
-                // 借用用药计划的剂量信息
-                const mm = medsByName.get(drugName);
+                // 借用用药计划的剂量信息（优先按 drugCode 匹配，再按药名）
+                const mmByCode = new Map();
+                meds.filter(m => m.status === 'active' && m.drugCode).forEach(m => {
+                    if (!mmByCode.has(m.drugCode)) mmByCode.set(m.drugCode, m);
+                });
+                const mm = medsByName.get(drugName) || mmByCode.get(d.drugCode || '') || null;
                 const timesLen = (mm && mm.times && mm.times.length) ? mm.times.length : (mm && mm.frequency) || 2;
                 const doseEach = (mm && mm.doseAmount != null) ? mm.doseAmount : 1;
+                const doseUnit = (mm && mm.doseUnit) || specDosageUnit || unitCapacityUnit;
                 const perDayPills = timesLen * doseEach;
 
-                const packDays = calcPackDays(unitCapacity, perDayPills);
-                // 余量是「当前还剩多少盒」（已逐日递减），直接换算成还能撑多少天
-                const daysLeft = calcRefillDays(qty, packDays);
-                const totalDays = daysLeft; // 当前库存即全部可用天数（progress 未渲染，仅为结构一致）
+                const packDays = calcPackDays(unitCapacity, perDayPills, unitCapacityUnit, doseUnit);
+                // 起始日优先取用药计划，其次取库存创建时间；手动改余量后由 updateInventoryItem
+                // 重置 last_auto_calc_date，此时余量低于时间口径，min() 会信余量，不会被压成 0。
+                const baseDt = baseDateOf(mm || d);
+                const daysUsed = Math.max(0, Math.floor((todayTs - baseDt.getTime()) / DAY_MS));
+                // 当前余量按时间口径反推「开药时总量」：qty 未扣减时随 daysUsed 增长，
+                // 使 totalDays - daysUsed 恒等于「初始库存天数」，保证每天 -1；
+                // 用户手动调低余量后，余量低于时间口径，min() 自然信库存。
+                const totalDays = Math.max(1, Math.ceil(qty * packDays) + daysUsed);
+                const timeDays = Math.max(0, Math.ceil(qty * packDays) - daysUsed);
+                const supplyDays = calcRefillDays(qty, packDays);
+                const daysLeft = timeDays > 0 ? Math.min(supplyDays, timeDays) : supplyDays;
 
-                const basis = unitCapacity
-                    ? `按每日 ${timesLen} 次 × 每次 ${doseEach}${specDosageUnit || '片'} · 每盒 ${unitCapacity}${unitCapacityUnit || '片'} 估算`
+                const basis = unitCapacity && (!unitCapacityUnit || !doseUnit || unitCapacityUnit === doseUnit)
+                    ? `按每日 ${timesLen} 次 × 每次 ${doseEach}${doseUnit || '片'} · 每盒 ${unitCapacity}${unitCapacityUnit || '片'} 估算`
                     : `按每盒约 ${packDays} 天 · 每日 ${timesLen} 次估算`;
 
                 medStats.push({ name: drugName, daysLeft, totalDays, basis, drugCode: d.drugCode || '', specification: d.specification || '', manufacturer: d.manufacturer || '' });
@@ -467,13 +502,7 @@ const PageHome = {
                     const elderId = mElderId;
 
                     const startDt = m.startDate ? parseLocal(m.startDate) : parseLocal(m.createdAt);
-                    startDt.setHours(0, 0, 0, 0);
-                    // 旧用药计划可能没有 startDate（或 startDate 晚于今天），按 createdAt 兜底；
-                    // 否则 daysUsed=0、天数恒定，建议日期就会天天往后涨。
-                    const baseDt = (m.startDate && startDt.getTime() <= todayTs)
-                        ? startDt
-                        : (m.createdAt ? parseLocal(m.createdAt) : startDt);
-                    const daysUsed = Math.max(0, Math.floor((todayTs - baseDt.getTime()) / DAY_MS));
+                    const daysUsed = Math.max(0, Math.floor((todayTs - baseDateOf(m).getTime()) / DAY_MS));
 
                     let daysLeft, totalDays;
                     let basis;
@@ -492,17 +521,14 @@ const PageHome = {
                         let qty = initialQty;
                         if (elderId && inv && Array.isArray(inv.byElder)) {
                             const hit = inv.byElder.find(b => b.elderId === elderId);
-                            if (hit) qty = hit.quantity; // 药箱聚合余量：autoConsume 会扣它
+                            if (hit) qty = hit.quantity; // 药箱聚合余量
                         }
-                        const packDays = calcPackDays(unitCap, perDayPills);
-                        // 用药计划没有「当前余量」字段，m.quantity 只是开药时留下的静态快照；
-                        // 按「初始盒数 - 已用天数」算逐日递减，不受静态快照或无单位容量影响。
-                        // 库存余量真实低于时间口径时取小值（避免重复扣减），补药时按实时库存。
-                        const timeDays = Math.max(0, Math.ceil(initialQty * packDays) - daysUsed);
-                        const stockDays = calcRefillDays(qty, packDays);
+                        const packDays = calcPackDays(unitCap, perDayPills, unitCapUnit, m.doseUnit);
                         totalDays = Math.max(1, Math.ceil(initialQty * packDays));
-                        daysLeft = qty > initialQty ? stockDays : Math.min(stockDays, timeDays);
-                        basis = unitCap
+                        // 时间口径保证逐日 -1；余量更低时信余量（手动调低/消耗更快）。
+                        // 不再用 qty > initialQty 猜测补药——库存未扣减时该条件恒成立，会把天数卡死。
+                        daysLeft = calcDaysFromPlan(qty, packDays, daysUsed, totalDays);
+                        basis = unitCap && (!m.doseUnit || m.doseUnit === unitCapUnit)
                             ? `按每日 ${timesLen} 次 × 每次 ${doseEach}${m.doseUnit || unitCapUnit} · 每盒 ${unitCap}${unitCapUnit} 估算`
                             : `按每盒约 ${packDays} 天 · 每日 ${timesLen} 次估算`;
                     }
@@ -526,7 +552,7 @@ const PageHome = {
                         const warn = s.daysLeft <= 7 ? 'color:#dc2626;' : (s.daysLeft <= 14 ? 'color:#d97706;' : '');
                         const badgeColor = s.daysLeft <= 7 ? '#fee2e2' : (s.daysLeft <= 14 ? '#fef3c7' : '#EFF6FF');
                         const badgeText = s.daysLeft <= 7 ? '#991b1b' : (s.daysLeft <= 14 ? '#92400e' : '#1D4ED8');
-                        const suggestDate = calcRefillDate(today, s.daysLeft);
+                        const suggestDate = (typeof calcRefillDateFromModel === 'function' ? calcRefillDateFromModel : calcRefillDate)(today, s.daysLeft);
                         return `<div style="padding:10px 12px;">
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                                 <span style="font-size:15px;font-weight:600;color:#1e293b;cursor:pointer;" onclick="App.viewDrugInfo('${s.name.replace(/'/g, "\\'")}','${(s.specification||'').replace(/'/g, "\\'")}','${(s.manufacturer||'').replace(/'/g, "\\'")}','${(s.drugCode||'').replace(/'/g, "\\'")}')">${s.name}</span>

@@ -1483,12 +1483,9 @@ const RecordSuggest = {
 };
 
 // ========== 开药倒计时「剩余天数」计算 ==========
-// 给定「当前余量 qty」（盒/单位，可为小数）与「每盒能撑多少天 packDays」，返回还能撑多少天。
-// 注意：qty 是**当前剩余库存**（autoConsume 已按实际消耗逐日递减，用户手动改余量也写的是当前剩多少），
-// 所以剩余天数就是 qty × packDays，**不要再拿「用药起始日至今」去减**——
-// 否则长期药起始日早、daysUsed 远大于库存天数，用户把余量改成 5 也永远显示「剩余 0 天」。
-// 余量已支持小数（每天扣掉几片对应的一小部分盒），所以这里能逐日 -1；
-// 加 1e-6 消除 0.95*20=18.999... 这类浮点误差，避免偶尔少算一天。
+// 单纯按当前余量换算天数：用于库存已确认随消耗逐日递减的场景。
+// 首页倒计时两条分支统一走 js/refill.js 的 calcRefillDaysFromStock（余量口径 + 时间口径协同），
+// 避免 autoConsume 未扣减时余量是静态快照、天数卡住不变、建议日期天天往后涨。
 function calcRefillDays(qty, packDays) {
     const q = Number(qty) || 0;
     const p = Number(packDays) || 0;
@@ -1496,10 +1493,10 @@ function calcRefillDays(qty, packDays) {
     return Math.max(0, Math.floor(q * p + 1e-6));
 }
 
-// 开药倒计时「建议开药日」= 今天 + 剩余天数，即当前库存的预计耗尽日。
-// 用本地日期构造 YYYY-MM-DD，不能用 toISOString()（那是 UTC，北京时间 00:00~08:00 会差一天）。
-// 库存正常递减时，daysLeft 每天 -1，这个日期会稳定指向同一天；只有天数不变它才会天天往后涨。
+// 开药倒计时「建议开药日」= 今天 + 剩余天数（本地日期），实现见 js/refill.js。
+// 天数逐日 -1 时，这个日期会稳定指向同一天；只有天数不变它才会天天往后涨。
 function calcRefillDate(today, daysLeft) {
+    if (typeof calcRefillDateFromModel === 'function') return calcRefillDateFromModel(today, daysLeft);
     const d = new Date(today);
     d.setHours(0, 0, 0, 0);
     d.setDate(d.getDate() + Math.max(1, Number(daysLeft) || 0));

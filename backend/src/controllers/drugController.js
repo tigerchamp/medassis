@@ -488,6 +488,10 @@ async function getChronicMeds(req, res) {
      WHERE cm.family_id = ?`;
     const params = [familyId];
 
+    // 聚合全家庭的库存行：同一个药可能有多条入库记录（买新药时有效期不同就不会合并），
+    // 倒计时必须按"该药所有入库记录的余量合计"来算，否则永远读的是最初那一条。
+    const agg = await _aggregateInventory(getPool(), familyId);
+
     // 按 elderId（服药人）过滤：cm.elder_id 优先，为 null 时用 di.elder_id 兜底
     if (elderId) {
       sql += ` AND (cm.elder_id = ? OR (cm.elder_id IS NULL AND di.elder_id = ?))`;
@@ -497,10 +501,6 @@ async function getChronicMeds(req, res) {
     sql += ` ORDER BY cm.sort_order ASC, cm.created_at ASC`;
 
     const [rows] = await getPool().query(sql, params);
-
-    // 聚合全家庭的库存行：同一个药可能有多条入库记录（买新药时有效期不同就不会合并），
-    // 倒计时必须按"该服药人名下所有同药入库记录的余量合计"来算，否则永远读的是最初那一条。
-    const agg = await _aggregateInventory(getPool(), familyId);
 
     const chronicList = [];
     const seenDrug = new Set();
@@ -512,8 +512,8 @@ async function getChronicMeds(req, res) {
       if (seenDrug.has(dedupeKey)) return;
       seenDrug.add(dedupeKey);
 
-      // 用聚合值覆盖单条库存行的 quantity / expiryDate / status
-      const a = agg.get(dedupeKey);
+      // 用全家庭同药聚合值覆盖单条库存行的 quantity（不按服药人过滤，与 getDrugs 一致）
+      const a = agg.get(drugKey);
       if (a) {
         if (a.quantity != null) r.quantity = a.quantity;
         if (a.minExpiry) r.expiry_date = a.minExpiry;
@@ -676,7 +676,7 @@ async function saveChronicMeds(req, res) {
  * 口径与 getDrugs 保持一致：余量 = remaining_quantity，为 NULL 时退回 quantity。
  *
  * @returns {Map<string, {quantity:number, minExpiry:string|null}>}
- *          key = `${drug_code 或 name}||${elder_id 或 '__none__'}`
+ *          key = `CODE__xxx` 或 `NAME__xxx`（跨服药人，与 getDrugs 一致）
  */
 async function _aggregateInventory(pool, familyId) {
   const access = familyAccessFilter(familyId, 'di.');
@@ -689,9 +689,8 @@ async function _aggregateInventory(pool, familyId) {
   const map = new Map();
   for (const r of rows) {
     const drugKey = r.drug_code ? `CODE__${r.drug_code}` : `NAME__${r.name || ''}`;
-    const key = `${drugKey}||${r.elder_id || '__none__'}`;
-    if (!map.has(key)) map.set(key, { quantity: 0, minExpiry: null });
-    const g = map.get(key);
+    if (!map.has(drugKey)) map.set(drugKey, { quantity: 0, minExpiry: null });
+    const g = map.get(drugKey);
     const remain = r.remaining_quantity != null ? Number(r.remaining_quantity) : Number(r.quantity || 0);
     g.quantity += Math.max(0, remain);
     // 只统计还有余量的记录，已吃完的旧批次不该占用"最近有效期"
@@ -851,20 +850,15 @@ async function autoConsume(req, res) {
       const doseAmount = Number(med.dose_amount) || 1;
       const unitCapacity = Number(med.unit_capacity) || 0;
 
-      // 如果有单位容量且剂量单位与包装单位一致，可以换算
-      // 否则按 1:1 处理（每次消耗 1 个库存单位）
-      let dailyConsumption;
-      if (unitCapacity > 0 && med.dose_unit && med.unit_capacity_unit &&
-          med.dose_unit === med.unit_capacity_unit) {
-        // 例如：每日3次×每次2片=6片，每盒20片 → 6/20=0.3盒/天
-        dailyConsumption = (freq * doseAmount) / unitCapacity;
-      } else if (unitCapacity > 0) {
-        // 单位不一致但有容量，尝试按数值换算
-        dailyConsumption = (freq * doseAmount) / unitCapacity;
-      } else {
-        // 无容量信息，无法换算，跳过
+      // 只有剂量单位与包装单位一致时才能换算成「盒/天」。
+      // 单位不一致（如 500mg × 2 次 ÷ 20片）或缺少容量时直接跳过，
+      // 避免把 mg 当片扣库存；倒计时由前端统一时间口径保证逐日递减。
+      if (unitCapacity <= 0 || !med.dose_unit || !med.unit_capacity_unit ||
+          med.dose_unit !== med.unit_capacity_unit) {
         continue;
       }
+      // 例如：每日3次×每次2片=6片，每盒20片 → 6/20=0.3盒/天
+      const dailyConsumption = (freq * doseAmount) / unitCapacity;
 
       if (dailyConsumption <= 0) continue;
 
