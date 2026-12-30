@@ -126,3 +126,45 @@ test('Issue #20: 提醒只按登录用户本人取药，不再按家庭组共享
     assert.ok(q.params.includes(db.users[0].id), '参数里要带当前登录用户 ID');
   }
 });
+
+test('Issue #57: 剩余 <= 5 天用量的药品每日推送一次开药提醒（due + schedule + WS 契约）', async () => {
+  fakePool._reset();
+  const token = jwt.sign({ userId: db.users[0].id, familyId: db.families[0].id }, process.env.JWT_SECRET);
+  const originalQuery = fakePool.query;
+  // 1 盒 20 片、每天 2 次×1 片 = 10 天/盒；余量 0.5 盒 → 剩余 5 天
+  const chronicRow = {
+    cm_id: 'cm-refill', cm_drug_code: 'D057', cm_drug_name: '快用完的药',
+    cm_elder_id: db.elders[0].id, di_elder_id: db.elders[0].id,
+    drug_code: 'D057', name: '快用完的药', quantity: 1, remaining_quantity: 0.5,
+    unit_capacity: 20, unit_capacity_unit: '片',
+  };
+  fakePool.query = async (sql, params) => {
+    const text = String(sql);
+    if (text.includes('FROM medications m')) return [[]];
+    if (text.includes('FROM chronic_medications cm')) return [[chronicRow]];
+    if (text.includes('FROM drug_inventory di')) return [[]];
+    if (text.includes('FROM users')) return [[db.users[0]]];
+    return originalQuery(sql, params);
+  };
+  try {
+    const sched = await (await request('/api/reminders/schedule?days=3', token)).json();
+    const refillPlan = sched.notifications.filter(n => n.title === '开药提醒');
+    assert.equal(refillPlan.length, 2, '今天 09:00 已过、明天起每天排一条开药提醒');
+    assert.ok(refillPlan.every(n => n.tag && n.triggerAt > Date.now()));
+    assert.match(refillPlan[0].tag, /^refill-D057-/);
+    assert.match(refillPlan[0].body, /快用完的药/);
+    assert.match(refillPlan[0].body, /剩余 \d+ 天/);
+    assert.deepEqual(refillPlan.map(n => n.daysLeft), [4, 3]);
+    const dueRes = await request('/api/reminders/due?lookaheadMinutes=15', token);
+    assert.equal(dueRes.status, 200);
+    const due = await dueRes.json();
+    for (const n of due.notifications.filter(x => x.title === '开药提醒')) {
+      assert.equal(typeof n.id, 'string');
+      assert.equal(typeof n.body, 'string');
+      assert.equal(typeof n.url, 'string');
+      assert.ok(refillPlan.some(p => p.tag === n.id), 'due 的 id 与排程 tag 一致');
+    }
+  } finally {
+    fakePool.query = originalQuery;
+  }
+});

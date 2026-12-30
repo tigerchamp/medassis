@@ -10,6 +10,8 @@
  */
 'use strict';
 
+const REFILL_REMIND_TIME = '09:00';
+
 const ReminderBridge = {
     storageKey: 'fh_reminder_seen',
     scheduleKey: 'fh_reminder_schedule',
@@ -27,6 +29,7 @@ const ReminderBridge = {
     _listening: false,
     _reconciling: false,
     _reconcileQueued: false,
+    _dailyRefillTimer: null,
 
     /**
      * 排程探测：同时打进 WebView console 和上报服务端日志（backend/logs/app-*.log）。
@@ -270,18 +273,18 @@ const ReminderBridge = {
         const fresh = (data.notifications || []).filter(n => n && n.id && !seen.has(n.id));
         if (!fresh.length) return;
         this._remember(fresh.map(n => n.id));
-        fresh.forEach(n => this._notify(n.title || '用药提醒', n.body || '该吃药了'));
+        fresh.forEach(n => this._notify(n.title || '用药提醒', n.body || '该吃药了', n.id));
     },
 
-    _notify(title, body) {
+    _notify(title, body, tag) {
         if (typeof window.Notification === 'undefined') return;
         try {
             if (window.Notification.permission === 'granted') {
-                new Notification(title, { body, tag: 'medassis-reminder' });
+                new Notification(title, { body, tag: tag || 'medassis-reminder' });
             } else if (typeof window.Notification.requestPermission === 'function') {
                 window.Notification.requestPermission().then(result => {
                     // 首次授权后立即发一条；用户拒绝时静默，不反复弹权限框
-                    if (result === 'granted') new Notification(title, { body, tag: 'medassis-reminder' });
+                    if (result === 'granted') new Notification(title, { body, tag: tag || 'medassis-reminder' });
                 }).catch(() => {});
             }
         } catch (e) {
@@ -299,8 +302,30 @@ const ReminderBridge = {
         if (this._listening || typeof document === 'undefined' || !document.addEventListener) return;
         this._listening = true;
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') this.checkNow();
+            if (document.visibilityState === 'visible') { this.checkNow(); this._scheduleDailyRefillCheck(); }
+            else this._pauseDailyRefillCheck();
         });
+    },
+
+    /** 浏览器/网页 WebView 兜底：每天 09:00 过几分钟拉一次 due，补发开药倒计时提醒。
+     *  WebToApp 原生 WebSocket/轮询服务会直接收 /api/reminders/due，无需页面参与。 */
+    _scheduleDailyRefillCheck() {
+        if (this._dailyRefillTimer) clearTimeout(this._dailyRefillTimer);
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        const now = new Date();
+        const [hh, mm] = REFILL_REMIND_TIME.split(':').map(Number);
+        const target = new Date(now);
+        target.setHours(hh, mm + 3, 0, 0);
+        if (target <= now) target.setDate(target.getDate() + 1);
+        this._dailyRefillTimer = setTimeout(() => {
+            this.check();
+            this._scheduleDailyRefillCheck();
+        }, target.getTime() - now.getTime());
+    },
+
+    _pauseDailyRefillCheck() {
+        if (this._dailyRefillTimer) clearTimeout(this._dailyRefillTimer);
+        this._dailyRefillTimer = null;
     },
 
     checkNow() {
@@ -314,6 +339,7 @@ const ReminderBridge = {
         this._bindVisibility();
         this.check();
         this._timer = setInterval(() => this.check(), this.pollIntervalMs);
+        this._scheduleDailyRefillCheck();
         // 用药可能在别的设备 / 网页端被停用，本机闹钟不会因此自动更新。
         // 定期按服务端最新计划对账一次，把残留的旧闹钟清掉。纯浏览器没有原生桥，
         // 不必每 10 分钟空跑一次带退避重试的排程。
@@ -325,6 +351,7 @@ const ReminderBridge = {
     stop() {
         if (this._timer) clearInterval(this._timer);
         if (this._scheduleTimer) clearInterval(this._scheduleTimer);
+        this._pauseDailyRefillCheck();
         this._timer = null;
         this._scheduleTimer = null;
         this._running = false;
