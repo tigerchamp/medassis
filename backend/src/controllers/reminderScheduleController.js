@@ -7,6 +7,8 @@ const { getPool } = require('../config/database');
 const { selfReminderFilter } = require('../utils/familyAccess');
 const { formatMedication } = require('./medicationController');
 const { buildSchedulePlan, normalizeDays } = require('../services/reminderScheduleService');
+const { buildScheduleRefillReminders } = require('../services/refillReminderService');
+const { loadRefillStats } = require('./refillData');
 const logger = require('../utils/logger');
 
 async function getSchedulePlan(req, res) {
@@ -19,8 +21,19 @@ async function getSchedulePlan(req, res) {
     );
     const meds = rows.map(formatMedication);
     const now = new Date();
-    const plan = buildSchedulePlan(meds, now, { days: normalizeDays(req.query.days) });
-    res.json({ notifications: plan, serverTime: now.toISOString() });
+    const days = normalizeDays(req.query.days);
+    const plan = buildSchedulePlan(meds, now, { days });
+    // 首页开药倒计时里的药品，剩余 <= 5 天用量时每天排一条开药提醒
+    let refillStats = [];
+    try {
+      refillStats = await loadRefillStats(req.user.id, req.familyId, meds);
+    } catch (e) {
+      logger.warn('计算开药排程失败', { message: e && e.message });
+    }
+    res.json({
+      notifications: [...plan, ...buildScheduleRefillReminders(refillStats, now, { days })],
+      serverTime: now.toISOString()
+    });
   } catch (err) {
     logger.error('获取用药提醒排程失败', { message: err && err.message, stack: err && err.stack });
     res.status(500).json({ error: '获取用药提醒排程失败' });

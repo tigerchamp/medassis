@@ -101,10 +101,11 @@ npm test
 - `GET /api/reminders/due?lookaheadMinutes=15`：JWT 鉴权，返回未来 15 分钟内应推送的提醒 `{ notifications: [{ id, title, body, url }, ...], serverTime }`。`id` 由「用药 ID + 日期 + 时间」组成，供浏览器兜底轮询按 id 去重。
 - `GET /api/reminders/schedule?days=7`：JWT 鉴权，返回未来 N 天（默认 7，最大 30）要排的本地通知 `{ notifications: [{ tag, title, body, triggerAt, time, date, medicationId }], serverTime }`。`triggerAt` 是毫秒级 UTC 时间戳，直接交给 `NativeBridge.scheduleNotification`。
 - 两者都按北京时间算，只取 `reminder=true`、`status=active`、在起止日期内的用药，且**只取登录者本人的用药**（按 elder 档案的 `user_id` 归属，手动添加的家庭成员按 `family_id` 归属）。家庭组共享只用于页面查看家人资料，不会把别人的用药排进自己的手机通知。
+- **开药倒计时提醒**：首页「开药倒计时」里的药品，在剩余用量 <= 5 天时每天 09:00（北京时间）推送一条「开药提醒」，与服药提醒走同一通道（due / schedule / WebSocket）。药品范围与剩余天数口径与首页一致（当前剩余库存 × 每盒可用天数）；`id`/`tag` 含药品标识与日期，同一药品同一天只提醒一次，补药后余量 > 5 天自动停止。
 
 ### 方案一：本地闹钟排程（已实现，推荐）
 
-页面登录后用当前 token 拉 `/api/reminders/schedule?days=7`，把未来 7 天的服药时间通过 `NativeBridge.scheduleNotification` 排成 Android 本地通知。tag 为稳定 id，重复打开只会覆盖旧闹钟；新增 / 修改 / 结束 / 删除用药、退出登录都会自动重排或取消。闹钟由 Android AlarmManager 持有，App 退到后台甚至进程被回收后仍可触发；不依赖任何静态 token，通知按当前登录用户生成。页面前台期间每 10 分钟还会按最新用药计划对账一次，清掉在别的设备上停用 / 改时间后残留的旧闹钟；取消失败的闹钟会留在本地记录里，下次刷新重试，不会变成永远关不掉的"幽灵提醒"。
+页面登录后用当前 token 拉 `/api/reminders/schedule?days=7`，把未来 7 天的服药时间（以及剩余 <= 5 天的每日开药提醒）通过 `NativeBridge.scheduleNotification` 排成 Android 本地通知。tag 为稳定 id，重复打开只会覆盖旧闹钟；新增 / 修改 / 结束 / 删除用药、退出登录都会自动重排或取消。闹钟由 Android AlarmManager 持有，App 退到后台甚至进程被回收后仍可触发；不依赖任何静态 token，通知按当前登录用户生成。页面前台期间每 10 分钟还会按最新用药计划对账一次，清掉在别的设备上停用 / 改时间后残留的旧闹钟；取消失败的闹钟会留在本地记录里，下次刷新重试，不会变成永远关不掉的"幽灵提醒"。
 
 编辑器配置：
 

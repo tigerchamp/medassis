@@ -11,6 +11,8 @@ const { getPool } = require('../config/database');
 const { selfReminderFilter } = require('../utils/familyAccess');
 const { formatMedication } = require('../controllers/medicationController');
 const { buildDueReminders, normalizeLookahead } = require('./reminderService');
+const { buildDueRefillReminders } = require('./refillReminderService');
+const { loadRefillStats } = require('../controllers/refillData');
 const logger = require('../utils/logger');
 
 const CHECK_INTERVAL_MS = 60 * 1000;
@@ -79,7 +81,17 @@ function attachReminderWebSocket(server) {
           if (m && Date.parse(`${m[1]}T${m[2]}:${m[3]}:00+08:00`) < cutoff) sent.delete(id);
         }
       }
-      const due = buildDueReminders(rows.map(formatMedication), now, { lookaheadMinutes: lookahead, deliveredIds: sent });
+      const meds = rows.map(formatMedication);
+      let refillStats = [];
+      try {
+        refillStats = await loadRefillStats(auth.userId, familyId, meds);
+      } catch (e) {
+        logger.warn('WebSocket 计算开药提醒失败', { message: e.message });
+      }
+      const due = [
+        ...buildDueReminders(meds, now, { lookaheadMinutes: lookahead, deliveredIds: sent }),
+        ...buildDueRefillReminders(refillStats, now, { lookaheadMinutes: lookahead, deliveredIds: sent }),
+      ];
       due.forEach(r => {
         ws.send(JSON.stringify({ id: r.id, title: r.title, body: r.body, url: r.url }));
         sent.add(r.id);

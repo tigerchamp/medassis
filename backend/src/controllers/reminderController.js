@@ -7,6 +7,8 @@ const { getPool } = require('../config/database');
 const { selfReminderFilter } = require('../utils/familyAccess');
 const { formatMedication } = require('./medicationController');
 const { buildDueReminders, normalizeLookahead } = require('../services/reminderService');
+const { buildDueRefillReminders } = require('../services/refillReminderService');
+const { loadRefillStats } = require('./refillData');
 const logger = require('../utils/logger');
 
 // 服务重启会清空这份内存表；客户端按 id 去重，因此重复拉取只会补偿漏发，不会重复弹通知。
@@ -38,11 +40,22 @@ async function getDueReminders(req, res) {
     const meds = rows.map(formatMedication);
     const now = new Date();
     const lookaheadMinutes = normalizeLookahead(req.query.lookaheadMinutes);
-    const upcoming = buildDueReminders(meds, now, { lookaheadMinutes });
-    const due = buildDueReminders(meds, now, {
-      lookaheadMinutes,
-      deliveredIds: takeDelivered(req.user.id, upcoming.map((r) => r.id)),
-    });
+    // 首页开药倒计时里的药品，剩余 <= 5 天用量时每天提醒一次（与服药提醒同一推送通道）
+    let refillStats = [];
+    try {
+      refillStats = await loadRefillStats(req.user.id, familyId, meds);
+    } catch (e) {
+      logger.warn('计算开药提醒失败', { message: e && e.message });
+    }
+    const upcoming = [
+      ...buildDueReminders(meds, now, { lookaheadMinutes }),
+      ...buildDueRefillReminders(refillStats, now, { lookaheadMinutes }),
+    ];
+    const deliveredIds = takeDelivered(req.user.id, upcoming.map((r) => r.id));
+    const due = [
+      ...buildDueReminders(meds, now, { lookaheadMinutes, deliveredIds }),
+      ...buildDueRefillReminders(refillStats, now, { lookaheadMinutes, deliveredIds }),
+    ];
     res.json({ notifications: due, serverTime: now.toISOString() });
   } catch (err) {
     logger.error('获取用药提醒失败', { message: err && err.message, stack: err && err.stack });
