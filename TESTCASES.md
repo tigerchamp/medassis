@@ -331,7 +331,7 @@
 | `backend/test/deleteElder.test.js` | M1.2-07~10（删除=转注册成员+解绑，数据迁移，无需 DB） | 否 |
 | `backend/test/addElder.test.js` | M1.2-11~17（添加成员的服务端校验 + `amFamilyAdmin` 口径，无需 DB） | 否 |
 | `backend/test/medDoseFreqRequired.test.js` | M4.2-01~05（剂量/次数必填校验 + 三个表单必填标记，无需 jsdom） | 否 |
-| `backend/test/refillFallbackDailyDecrement.test.js` | M6-11~12（用药计划回退分支逐日递减，vm 沙箱渲染 PageHome，无需 DB/jsdom） | 否 |
+| `backend/test/refillFallbackDailyDecrement.test.js` | M6-11~12（首页开药倒计时统一模型：长期用药/用药计划两条分支逐日递减、建议日期不漂移、余量/单位/日期异常兜底，vm 沙箱渲染 PageHome，无需 DB/jsdom） | 否 |
 
 最近一次全量结果（2026-10-25）：**91 用例 / 91 通过 / 0 失败 / 0 跳过**（连了 MySQL 隧道，集成用例全跑）
 （此前 79 例 + 本次新增 M2.1 余量校验 6 例、M2.2 倒计时剩余天数 6 例）
