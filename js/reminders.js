@@ -195,6 +195,10 @@ const ReminderBridge = {
                     body: n.body || '该吃药了',
                     triggerAt: n.triggerAt,
                     tag: n.tag,
+                    // WebToApp BridgeAlarmReceiver 点击通知时用 deepLink（data）打开指定页面
+                    deepLink: ReminderBridge.HOME_URL,
+                    data: { url: ReminderBridge.HOME_URL },
+                    url: ReminderBridge.HOME_URL,
                 })) !== false;
             } catch (e) { /* 桥版本差异，静默跳过 */ }
             if (ok) {
@@ -276,15 +280,30 @@ const ReminderBridge = {
         fresh.forEach(n => this._notify(n.title || '用药提醒', n.body || '该吃药了', n.id));
     },
 
+    /** 点击任意提醒通知都回到首页用药计划，不恢复上次停留的页面 */
+    HOME_URL: '/#home',
+
+    _notifyOptions(body, tag) {
+        const url = ReminderBridge.HOME_URL;
+        return {
+            body: body,
+            tag: tag || 'medassis-reminder',
+            data: { url, clickUrl: url, openUrl: url },
+            // WebToApp 通知 polyfill 读取 openUrl / url 作为点击跳转目标
+            openUrl: url,
+            url,
+        };
+    },
+
     _notify(title, body, tag) {
         if (typeof window.Notification === 'undefined') return;
         try {
             if (window.Notification.permission === 'granted') {
-                new Notification(title, { body, tag: tag || 'medassis-reminder' });
+                new Notification(title, this._notifyOptions(body, tag));
             } else if (typeof window.Notification.requestPermission === 'function') {
                 window.Notification.requestPermission().then(result => {
                     // 首次授权后立即发一条；用户拒绝时静默，不反复弹权限框
-                    if (result === 'granted') new Notification(title, { body, tag: tag || 'medassis-reminder' });
+                    if (result === 'granted') new Notification(title, this._notifyOptions(body, tag));
                 }).catch(() => {});
             }
         } catch (e) {

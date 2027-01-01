@@ -2100,6 +2100,11 @@ const App = {
             this.toast('查看他人资料时不可进入"我的"页面');
             return;
         }
+        // 从提醒通知进入（#home）时，直接显示首页用药计划，不恢复上次停留的页面
+        if (window.location.hash === '#home') {
+            try { localStorage.removeItem('fh_lastPage'); } catch (e) { /* 隐私模式下忽略 */ }
+            try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* ignore */ }
+        }
         if (page !== 'login' && page !== this.state.currentPage) {
             this.state.pageHistory.push(this.state.currentPage);
         }
@@ -3495,7 +3500,13 @@ const App = {
         }
         const savedPage = localStorage.getItem('fh_lastPage');
         const validPages = ['home', 'records', 'pharmacy', 'profile', 'messages', 'family', 'chronicMeds', 'feedback', 'feedbackList'];
-        const page = (savedPage && validPages.includes(savedPage)) ? savedPage : 'home';
+        // 点击提醒通知会带 #home 打开应用：这次必须回到首页用药计划，不恢复上次停留的页面
+        const fromReminder = window.location.hash === '#home';
+        const page = (!fromReminder && savedPage && validPages.includes(savedPage)) ? savedPage : 'home';
+        if (fromReminder) {
+            try { localStorage.removeItem('fh_lastPage'); } catch (e) { /* 隐私模式下忽略 */ }
+            try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* ignore */ }
+        }
         this.updateHeader();
         this.switchPage(page);
     },
