@@ -151,6 +151,8 @@ test('Issue #57: 剩余 <= 5 天用量的药品每日推送一次开药提醒（
     const refillPlan = sched.notifications.filter(n => n.title === '开药提醒');
     assert.equal(refillPlan.length, 2, '今天 09:00 已过、明天起每天排一条开药提醒');
     assert.ok(refillPlan.every(n => n.tag && n.triggerAt > Date.now()));
+    assert.ok(refillPlan.every(n => n.url === '/#home' && n.clickUrl === '/#home' && n.openUrl === '/#home'),
+      '点击本地开药闹钟应回到首页用药计划');
     assert.match(refillPlan[0].tag, /^refill-D057-/);
     assert.match(refillPlan[0].body, /快用完的药/);
     assert.match(refillPlan[0].body, /剩余 \d+ 天/);
@@ -161,7 +163,9 @@ test('Issue #57: 剩余 <= 5 天用量的药品每日推送一次开药提醒（
     for (const n of due.notifications.filter(x => x.title === '开药提醒')) {
       assert.equal(typeof n.id, 'string');
       assert.equal(typeof n.body, 'string');
-      assert.equal(typeof n.url, 'string');
+      assert.equal(n.url, '/#home');
+      assert.equal(n.clickUrl, '/#home');
+      assert.equal(n.openUrl, '/#home');
       assert.ok(refillPlan.some(p => p.tag === n.id), 'due 的 id 与排程 tag 一致');
     }
   } finally {

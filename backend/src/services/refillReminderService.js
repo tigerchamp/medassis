@@ -205,7 +205,10 @@ function buildDueRefillReminders(stats, now = new Date(), options = {}) {
       body: daysLeft === 0
         ? `「${s.name || '药品'}」已用完，请及时开药`
         : `「${s.name || '药品'}」还剩余 ${daysLeft} 天用量，请及时开药`,
+      // 点击通知打开首页用药计划（WebToApp smart notifications / 轮询服务读 url）
       url: '/#home',
+      clickUrl: '/#home',
+      openUrl: '/#home',
       time: REFILL_REMIND_TIME,
       date: stamp,
       daysLeft,
@@ -258,6 +261,11 @@ function buildScheduleRefillReminders(stats, now = new Date(), options = {}) {
         body: daysLeft === 0
           ? `「${s.name || '药品'}」已用完，请及时开药`
           : `「${s.name || '药品'}」还剩余 ${daysLeft} 天用量，请及时开药`,
+        // 点击本地开药闹钟应回到首页用药计划（WebToApp BridgeAlarmReceiver 读 deepLink）
+        deepLink: '/#home',
+        url: '/#home',
+        clickUrl: '/#home',
+        openUrl: '/#home',
         triggerAt: effectiveTriggerAt,
         time: REFILL_REMIND_TIME,
         date: stamp,

@@ -13,6 +13,7 @@ function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetc
   const probes = [];
   const intervals = [];
   const listeners = {};
+  const notifications = [];
   const document = {
     visibilityState: 'hidden',
     addEventListener(name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
@@ -46,14 +47,19 @@ function loadBridge({ scheduled = [], plan = [], withNative = true, scheduleFetc
     setTimeout: () => 1,
     clearTimeout: () => {},
     console: testConsole,
+    Notification: class MockNotification {
+      constructor(title, options) { notifications.push({ title, options }); }
+      static permission = 'granted';
+    },
   };
+  sandbox.window.Notification = sandbox.Notification;
   sandbox.window.window = sandbox.window;
   vm.createContext(sandbox);
   const code = fs.readFileSync(path.resolve(__dirname, '../../js/reminders.js'), 'utf8');
   vm.runInContext(code, sandbox, { filename: 'reminders.js' });
   return {
     bridge: sandbox.window.ReminderBridge, scheduled, cancellations, store, logs, probes, intervals,
-    document, listeners,
+    document, listeners, notifications,
   };
 }
 
@@ -267,4 +273,22 @@ test('并发对账串行执行，且失败记录不被后续覆盖', async () =>
   assert.equal(cancellations.filter(t => t === staleTag).length, 2);
   const kept = JSON.parse(store.get('fh_reminder_schedule'));
   assert.equal(kept.length, 1, '取消失败的记录仍在缓存里');
+});
+
+test('点击提醒通知的跳转目标固定为首页，且本地闹钟带有 deepLink', async () => {
+  const plan = [
+    { tag: 'med-1-2026-11-25-08_15', title: '用药提醒', body: '维生素D', triggerAt: future },
+  ];
+  const { bridge, scheduled, notifications } = loadBridge({ plan });
+  await bridge.refreshSchedule();
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].deepLink, '/#home');
+  assert.equal(scheduled[0].url, '/#home');
+  assert.equal(scheduled[0].data.url, '/#home');
+
+  bridge._notify('用药提醒', '维生素D 08:15，该吃药了', 'med-1-2026-11-25-08_15');
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].options.url, '/#home');
+  assert.equal(notifications[0].options.openUrl, '/#home');
+  assert.equal(notifications[0].options.data.url, '/#home');
 });
