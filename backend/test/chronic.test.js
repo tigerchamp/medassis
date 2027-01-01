@@ -62,7 +62,7 @@ test('集成 / getChronicMeds 按「药 + 服药人」聚合余量', async (t) =
 
   assert.ok(items.length > 0, '应返回长期用药条目');
   for (const it of items) {
-    const key = `${it.drugCode ? 'CODE__' + it.drugCode : 'NAME__' + it.drugName}||${it.elderId || '__none__'}`;
+    const key = `${it.drugCode ? 'CODE__' + it.drugCode : 'NAME__' + it.drugName}`;
     const g = agg.get(key);
     if (!g) continue; // 该药在本家庭无库存行，走单行兜底
     assert.equal(it.drug.quantity, g.quantity, `${it.drugName} 聚合余量不符`);
